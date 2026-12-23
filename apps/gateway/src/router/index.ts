@@ -15,6 +15,7 @@ import { McpController } from '../controllers/mcp/index.js';
 import { CommandController, RuleController, SkillController } from '../controllers/extensions/index.js';
 import { AutomationController } from '../controllers/automations/index.js';
 import { EvalController } from '../controllers/evals/index.js';
+import { PluginController } from '../controllers/plugins/index.js';
 
 export function createRouter() {
   const router = new Router({ prefix: '/api' });
@@ -36,6 +37,7 @@ export function createRouter() {
   const rules = new RuleController();
   const automations = new AutomationController();
   const evals = new EvalController();
+  const plugins = new PluginController();
 
   router.get('/health', (ctx) => health.get(ctx));
 
@@ -120,6 +122,10 @@ export function createRouter() {
   router.get('/commands', (ctx) => commands.list(ctx));
   router.post('/commands', (ctx) => commands.save(ctx));
   router.delete('/commands/:name', (ctx) => commands.remove(ctx));
+  router.get('/plugins', (ctx) => plugins.list(ctx));
+  router.post('/plugins/catalog/:id/install', (ctx) => plugins.install(ctx));
+  router.get('/plugins/export', (ctx) => plugins.exportBundle(ctx));
+  router.post('/plugins/import', (ctx) => plugins.importBundle(ctx));
   router.get('/rules', (ctx) => rules.list(ctx));
   router.put('/rules/user', (ctx) => rules.saveUser(ctx));
   router.put('/rules/settings', (ctx) => rules.setSettings(ctx));

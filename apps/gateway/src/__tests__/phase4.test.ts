@@ -1018,3 +1018,88 @@ test('会话命令支撑：/agent 切换助手、/clear 清空历史', async () 
   assert.equal(detail.body.conversation.summary, null);
   assert.equal(detail.body.conversation.summaryUntilSeq, 0);
 });
+
+/* ------------------------------ 插件（A10） ------------------------------ */
+
+test('插件：内置精选目录安装、导出用户插件包、导入插件包', async () => {
+  const catalog = await api('/api/plugins');
+  assert.equal(catalog.status, 200);
+  assert.ok(catalog.body.catalog.length >= 4, '应提供内置精选插件');
+  const codeReview = catalog.body.catalog.find((item: any) => item.id === 'code-review-kit');
+  assert.ok(codeReview);
+  assert.deepEqual(codeReview.skills, ['code-review']);
+  assert.deepEqual(codeReview.commands, ['review']);
+
+  const installed = await api('/api/plugins/catalog/code-review-kit/install', { method: 'POST' });
+  assert.equal(installed.status, 200, JSON.stringify(installed.body));
+  assert.deepEqual(installed.body.installed.skills, ['code-review']);
+  assert.deepEqual(installed.body.installed.commands, ['review']);
+
+  const skills = await api('/api/skills');
+  assert.ok(skills.body.items.some((item: any) => item.id === 'user:code-review' && item.enabled));
+  const commands = await api('/api/commands');
+  assert.ok(commands.body.items.some((item: any) => item.name === 'review' && item.scope === 'user'));
+
+  const unknown = await api('/api/plugins/catalog/not-a-plugin/install', { method: 'POST' });
+  assert.equal(unknown.status, 400);
+
+  // 导出：包含刚安装的 code-review 技能与 review 命令
+  const exported = await api('/api/plugins/export');
+  assert.equal(exported.status, 200);
+  const bundle = typeof exported.body === 'string' ? JSON.parse(exported.body) : exported.body;
+  assert.equal(bundle.format, 'glass-harness-plugin');
+  assert.ok(bundle.skills.some((item: any) => item.name === 'code-review' && item.content.includes('代码审查技能')));
+  assert.ok(bundle.commands.some((item: any) => item.name === 'review'));
+
+  // 导入插件包：写入用户级技能与命令
+  const importedBundle = {
+    format: 'glass-harness-plugin',
+    formatVersion: 1,
+    name: '社区插件示例',
+    skills: [
+      {
+        name: 'release-check',
+        description: '发布前检查',
+        content: '# 发布前检查\n逐项确认版本号、CHANGELOG、测试与构建产物。',
+      },
+    ],
+    commands: [
+      {
+        name: 'ship',
+        description: '发布检查清单',
+        argumentHint: '<版本号>',
+        template: '请用 release-check 技能检查发布准备：$ARGUMENTS',
+      },
+    ],
+  };
+  const imported = await api('/api/plugins/import', {
+    method: 'POST',
+    body: JSON.stringify({ bundle: importedBundle }),
+  });
+  assert.equal(imported.status, 200, JSON.stringify(imported.body));
+  assert.deepEqual(imported.body.installed.skills, ['release-check']);
+  assert.deepEqual(imported.body.installed.commands, ['ship']);
+  const skillsAfter = await api('/api/skills');
+  assert.ok(skillsAfter.body.items.some((item: any) => item.id === 'user:release-check'));
+  const commandsAfter = await api('/api/commands');
+  assert.ok(commandsAfter.body.items.some((item: any) => item.name === 'ship' && item.scope === 'user'));
+
+  // 非法插件包整体拒绝，不写入任何文件
+  const badFormat = await api('/api/plugins/import', {
+    method: 'POST',
+    body: JSON.stringify({ bundle: { format: 'nope', skills: [] } }),
+  });
+  assert.equal(badFormat.status, 400);
+  const badName = await api('/api/plugins/import', {
+    method: 'POST',
+    body: JSON.stringify({
+      bundle: {
+        format: 'glass-harness-plugin',
+        formatVersion: 1,
+        skills: [{ name: '../evil', content: 'x' }],
+      },
+    }),
+  });
+  assert.equal(badName.status, 400);
+  assert.ok(!existsSync(join(dataDir, 'skills', 'evil')));
+});
