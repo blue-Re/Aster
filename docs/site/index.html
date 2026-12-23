@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glass Harness · 本地优先的通用 Agent 工作台</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0f1013; --panel:#17181c; --border:rgba(255,255,255,.1); --text:#ececef; --muted:#9aa0ab; --accent:#e3a869; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif; line-height:1.65; }
+    main { max-width: 920px; margin: 0 auto; padding: 56px 24px 80px; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:600; }
+    .mark { width:30px; height:30px; display:grid; place-items:center; border-radius:9px; background:linear-gradient(135deg,#f0bd82,#d9914f); color:#1a130a; font-weight:800; font-size:12px; }
+    h1 { font-size: 38px; line-height: 1.25; margin: 32px 0 12px; letter-spacing: -0.02em; }
+    .lead { font-size: 17px; color: var(--muted); max-width: 680px; }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; margin: 26px 0 40px; }
+    .btn { display:inline-block; padding:9px 16px; border-radius:9px; border:1px solid var(--border); color:var(--text); text-decoration:none; font-size:14px; }
+    .btn.primary { background:var(--accent); border-color:var(--accent); color:#1a130a; font-weight:600; }
+    h2 { font-size: 20px; margin: 40px 0 12px; }
+    .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .card { background: var(--panel); border:1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .card strong { display:block; margin-bottom: 4px; font-size: 14px; }
+    .card span { color: var(--muted); font-size: 13px; }
+    ul.links { padding-left: 18px; }
+    ul.links a { color: var(--accent); }
+    footer { margin-top: 56px; color: var(--muted); font-size: 12.5px; border-top:1px solid var(--border); padding-top: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand"><span class="mark">GH</span> Glass Harness</div>
+    <h1>本地优先、模型无关、过程可观察的<br />通用 Agent 工作台</h1>
+    <p class="lead">
+      把本地 Ollama 和云端模型接进同一个工作台，给它工作区、工具、记忆与知识，让 Agent 把任务干完；每一步工具调用、审批、上下文占用与 token 消耗都看得见，也能回放和评测。
+    </p>
+    <div class="actions">
+      <a class="btn primary" href="../../README.md">快速开始</a>
+      <a class="btn" href="../../docs/releases/v1.0.0.md">v1.0.0 发布说明</a>
+      <a class="btn" href="../../CHANGELOG.md">更新日志</a>
+      <a class="btn" href="../../docs/product-roadmap.md">产品路线图</a>
+    </div>
+
+    <h2>能做什么</h2>
+    <div class="grid">
+      <div class="card"><strong>对话与上下文</strong><span>流式多轮、工具循环、上下文预算与自动摘要压缩、上下文详情浮层、模型随时切换（本地 / 云端）。</span></div>
+      <div class="card"><strong>工作区与权限</strong><span>目录浏览、文件读写 / 搜索 / 补丁、终端命令、审批（一次 / 本会话 / 本工作区 / 始终）/ 只读 / 自动；改动 diff 与一键回滚。</span></div>
+      <div class="card"><strong>记忆与知识库</strong><span>自动提炼偏好与工作上下文；知识库混合检索（BM25 + 向量）、引用溯源、PDF / DOCX / URL 导入。</span></div>
+      <div class="card"><strong>扩展生态</strong><span>MCP 客户端（stdio / Streamable HTTP）、Skills（SKILL.md 按需加载）、斜杠命令、AGENTS.md 规则、插件导入导出。</span></div>
+      <div class="card"><strong>子 agent 与自动化</strong><span>并行委派只读子任务、独立上下文；定时任务（手动 / 间隔 / 每日）后台执行并留痕。</span></div>
+      <div class="card"><strong>评测与回放</strong><span>金标准用例 + 断言、回归报告导出、历史 run 一键回放对比；命令行 <code>pnpm eval</code> 可重复执行。</span></div>
+    </div>
+
+    <h2>文档</h2>
+    <ul class="links">
+      <li><a href="../../README.md">README · 能力与启动</a></li>
+      <li><a href="../../docs/architecture.md">架构说明</a></li>
+      <li><a href="../../docs/product-roadmap.md">产品迭代文档（一至五期）</a></li>
+      <li><a href="../../docs/release.md">发布手册（打包 / 签名 / 公证 / 更新源）</a></li>
+      <li><a href="../../docs/releases/v1.0.0.md">v1.0.0 发布说明</a></li>
+      <li><a href="../../docs/business-model.md">商业化方案（待拍板）</a></li>
+    </ul>
+
+    <footer>
+      Glass Harness v1.0.0 · 本地优先 · 数据保存在你本机的 SQLite · <a href="../../CHANGELOG.md">CHANGELOG</a>
+    </footer>
+  </main>
+</body>
+</html>

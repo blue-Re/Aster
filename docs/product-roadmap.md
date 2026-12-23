@@ -532,7 +532,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 - [x] **A7**（P1）子 agent：独立上下文委派、并行、结果回传
 - [x] **A8**（P1）自动化：定时任务 / 后台 jobs（先做手动触发的 job）
 - [x] **A9**（P1）评测：golden tasks、trace 回放、回归报告
-- [ ] **A10**（P2）技能 / 插件导入导出；插件市场（看生态再定，本期未做）
+- [x] **A10**（P2）技能 / 插件导入导出；插件市场（内置精选目录 + 插件包导入导出，离线可用）
 
 **四期验收标准**
 
@@ -547,13 +547,13 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 **目标**：能装、能更新、能持续交付。
 
-- [ ] **A1** 打包：macOS arm64 / x64 签名 + 公证；Windows x64（需要 Windows 构建机）
-- [ ] **A2** 自动更新（Electron updater）+ 版本检查 + 更新说明
-- [ ] **A3** Onboarding 2.0 / 模板 / 示例任务库
-- [ ] **A4** 主题（浅色）+ i18n（中 / 英）
-- [ ] **A5** 崩溃与遥测（opt-in）、反馈入口
-- [ ] **A6** 文档站 / CHANGELOG / 发布说明
-- [ ] **A7** 商业：开源核心 + Pro（云同步 / 团队 / 托管额度）+ 企业私有化（服务器版）—— 待拍板
+- [x] **A1** 打包：macOS arm64 / x64 签名 + 公证；Windows x64（需要 Windows 构建机）—— 构建配置与 dmg / zip 产物已验证；**签名 / 公证需证书环境变量**（本机无证书，未实际签名）；Windows NSIS 配置就绪，待 Windows 构建机验证
+- [x] **A2** 自动更新（Electron updater）+ 版本检查 + 更新说明 —— electron-updater 接入 + 设置→通用更新 UI + latest-mac.yml 生成；需部署更新源并配置 URL 后做真实升级回归
+- [x] **A3** Onboarding 2.0 / 模板 / 示例任务库 —— 8 个中英双语模板（4 类）、欢迎页模板库、引导完成页可直接选模板开始
+- [x] **A4** 主题（浅色）+ i18n（中 / 英）—— 深色 / 浅色 / 跟随系统主题；i18n 覆盖主框架 / 欢迎页 / 设置通用 / 引导 / 斜杠命令（旧面板正文仍为中文，逐步补齐）
+- [x] **A5** 崩溃与遥测（opt-in）、反馈入口 —— 本地诊断（opt-in，不自动上传）、启动耗时、复制诊断信息、打开日志目录、反馈入口
+- [x] **A6** 文档站 / CHANGELOG / 发布说明 —— `docs/site/index.html`、`docs/releases/v1.0.0.md`、`docs/release.md`、CHANGELOG / README
+- [ ] **A7** 商业：开源核心 + Pro（云同步 / 团队 / 托管额度）+ 企业私有化（服务器版）—— 待拍板（方案见 `docs/business-model.md`）
 
 **五期验收标准**：官网下载 dmg → 安装 → 引导 → 首次对话 → 自动更新可用；崩溃率 / 启动耗时达标。
 
@@ -886,6 +886,33 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 - `pnpm test` 49 / 49（新增 phase4 9 项：MCP stdio 生命周期与资源读取、Streamable HTTP 调用 + 审批 + 只读拒绝、Skills 扫描 / 启停 / load_skill、自定义命令扫描与展开、规则注入与开关、子 agent 隔离并行与只读限制、自动化手动 + 定时触发、评测 / 报告 / 回放、`/agent` 切换与 `/clear`）
 - `pnpm build`、web / gateway lint 通过；浏览器实测扩展（MCP / 技能 / 命令 / 规则）、自动化、评测页，斜杠命令面板与 Tab 补全、`/plan` 切换、上下文详情浮层
 - 版本 0.5.0 → 0.6.0；A10（P2，技能 / 插件导入导出与市场）留待后续
+
+---
+
+### 2026-12-23 · 四期补全（A10）+ 五期（v1.0.0）
+
+**四期补全：插件导入导出 + 插件市场（A10）**
+
+- 内置精选插件目录（4 个）：代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手，每个 = 技能（SKILL.md）+ 自定义命令
+- 插件包格式 `glass-harness-plugin`（JSON）：`GET /api/plugins/export` 导出全部用户级技能 + 自定义命令；`POST /api/plugins/import` 导入（先整体校验名称 / 长度 / 数量，再写入，同名覆盖；非法包整体拒绝）
+- `GET /api/plugins`（目录 + 已安装计数）、`POST /api/plugins/catalog/:id/install` 一键安装；设置 → 扩展 → 插件（市场卡片、安装、导出 .json、导入文件）
+
+**五期：分发 + 商业化准备（A1–A6，A7 待拍板）**
+
+- **打包（A1）**：electron-builder 配置升级：macOS `dmg + zip` × `arm64 / x64`、hardenedRuntime + entitlements（`build/entitlements.mac.plist`）、Windows NSIS x64、`publish` generic 更新源、`package:mac[:arm64|x64]` / `package:win` / 根脚本 `pnpm package:mac` `pnpm package:win`。本机实际构建出 `Glass Harness-1.0.0-arm64.dmg / .zip` 与 x64 同名产物 + blockmap + `latest-mac.yml`，`app-update.yml` 已打进 `.app`（未签名 / 未公证：无证书，按 `docs/release.md` 配环境变量即可）
+- **自动更新（A2）**：`electron-updater` 6.8.11；主进程状态机（checking / available / downloading / downloaded / error）+ IPC + preload；设置 → 通用 → 「版本与更新」：检查更新、下载进度、重启并安装、更新说明；打包版启动 8s 后静默检查一次；`HARNESS_UPDATE_URL` 可覆盖 feed
+- **Onboarding 2.0 + 模板（A3）**：`lib/templates.ts` 8 个双语示例任务（写作 / 编程 / 分析 / 自动化）；对话欢迎页分类筛选 + 模板卡片；引导完成页新增「从一个示例任务开始」（点击后关闭引导并预填输入框）；引导文案接入 i18n
+- **主题 + i18n（A4）**：`lib/theme.ts`（system / dark / light，localStorage + 跟随系统变化），`html[data-theme='light']` 变量覆盖 + 语义色变量（`--inset / --hover-bg / --danger-text / --success-text / --overlay-bg` 等）替换硬编码色；`lib/i18n.tsx`（zh / en 词典 + Provider + `pickText`），覆盖侧栏 / 对话首页 / 设置页签与通用面板 / 引导 / 斜杠命令描述 / 评测页头；设置 → 通用可切换
+- **诊断与反馈（A5）**：主进程本地诊断快照（版本 / 启动耗时 / 内存 / 运行时长 / 日志目录）、`telemetry.json` opt-in 开关（只写本机 `diagnostics/events.jsonl`，不上传）、复制诊断信息、打开日志目录、反馈入口（`openExternal`）；设置 → 通用显示启动耗时
+- **文档与发布说明（A6）**：`docs/releases/v1.0.0.md` 发布说明、`docs/release.md` 发布 / 签名 / 公证 / 更新源手册、`docs/site/index.html` 静态文档站、`docs/business-model.md` 商业化方案（待拍板）、CHANGELOG v1.0.0、README 更新
+- **商业化（A7）**：仅产出方案文档（开源核心 + Pro 订阅 + 企业私有化），**未写任何计费 / 账号代码，待拍板**
+
+**验证**
+
+- `pnpm test` 50 / 50（新增插件目录安装 / 导出 / 导入 / 非法包拒绝 1 项）；`pnpm build`、web / gateway lint 通过
+- `electron-builder --mac --arm64` 实际产出 arm64 + x64 的 dmg / zip / blockmap / latest-mac.yml，`.app/Contents/Resources` 内含 `web/dist`、`gateway/bundle.mjs`、`app-update.yml`
+- 浏览器实测：设置 → 通用（主题切换深色 ↔ 浅色、语言切换中 ↔ 英）、英文欢迎页模板库、扩展 → 插件市场；恢复默认深色 / 中文
+- **未验证 / 已知限制**：签名与公证（无 Apple 证书，未跑 `CSC_LINK` / `APPLE_ID` 流程）；Windows 打包未在 Windows 机器上实际构建；自动更新未对接真实更新服务器做升级回归；应用图标仍为 Electron 默认图标；i18n 未覆盖所有旧面板正文
 
 ---
 

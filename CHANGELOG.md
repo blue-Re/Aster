@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.0.0 — 2026-12-23（五期：分发 + 商业化准备 · 含四期 A10）
+
+### 新增
+
+- **插件（四期 A10）**：内置精选插件目录（代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手，各含 SKILL.md + 自定义命令）；插件包 `glass-harness-plugin`（JSON）导出 / 导入（整体校验、同名覆盖、非法包拒绝）；设置 → 扩展 → 插件。
+- **打包与分发**：electron-builder 配置 macOS `dmg + zip`（arm64 / x64，hardenedRuntime + entitlements）与 Windows NSIS x64；`pnpm package:mac` / `package:mac:arm64` / `package:mac:x64` / `package:win`；generic 更新源 publish 配置。
+- **自动更新**：`electron-updater` 接入（检查 / 下载进度 / 重启安装 / 更新说明 / 错误状态 / 启动后静默检查），设置 → 通用 → 「版本与更新」；`HARNESS_UPDATE_URL` 可覆盖更新源。
+- **Onboarding 2.0 + 模板库**：8 个中英双语示例任务（写作 / 编程 / 分析 / 自动化）；对话欢迎页分类筛选 + 模板卡片；引导完成页可直接选模板开始（预填输入框）。
+- **主题**：深色 / 浅色 / 跟随系统（设置 → 通用），语义色变量化并补齐浅色主题覆盖。
+- **i18n（中 / 英）**：轻量词典 + Provider；覆盖侧栏导航、对话首页、模板库、设置页签与通用面板、引导、斜杠命令描述、评测页头；设置 → 通用切换语言。
+- **诊断与反馈**：本地诊断快照（版本 / Electron / 平台 / 启动耗时 / 内存 / 日志目录）、opt-in 本地诊断记录（只写本机 `diagnostics/events.jsonl`，不上传）、复制诊断信息、打开日志目录、反馈入口。
+- **文档**：`docs/releases/v1.0.0.md`、`docs/release.md`（签名 / 公证 / 更新源手册）、`docs/business-model.md`（商业化方案，待拍板）、`docs/site/index.html` 静态文档站。
+
+### 验证
+
+- `pnpm test` 50 / 50；`pnpm build`、web / gateway lint 通过。
+- `electron-builder --mac --arm64` 实际构建：arm64 / x64 的 dmg、zip、blockmap、`latest-mac.yml`；`.app` 内含 `app-update.yml`、`web/dist`、`gateway/bundle.mjs`。
+- 浏览器实测：浅色主题、英文界面、模板库、插件市场；主题 / 语言恢复默认。
+- 未验证：代码签名与公证（需 Apple 证书）、Windows 构建（需 Windows 构建机）、真实更新服务器升级回归；应用图标为默认 Electron 图标；i18n 尚未覆盖全部旧面板正文。
+- 版本 0.6.0 → 1.0.0。
+
 ## v0.6.0 — 2026-12-23（四期：扩展生态 + 可验证）
 
 ### 新增

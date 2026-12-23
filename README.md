@@ -2,7 +2,7 @@
 
 一个本地优先的桌面 Agent 工作台：流式多轮对话、工具调用循环、上下文预算与自动摘要压缩、记忆提炼与召回、知识库检索，全部运行在一个 Node 进程里，数据落在本机 SQLite。
 
-## 当前能力（v0.6）
+## 当前能力（v1.0）
 
 - **真实的多轮对话**：会话（Conversation）→ 消息（Message）→ 运行（Run）三级模型；模型能看到完整历史，包括此前轮次的工具调用与结果。
 - **流式输出**：网关通过 SSE 逐 token 推送，Web 端流式渲染 Markdown（自有安全渲染器），支持中途停止（取消运行并保存已生成的部分）。
@@ -15,6 +15,11 @@
 - **子 agent**：`run_subagent` 并行委派 1–4 个独立上下文子任务（只读工具白名单、禁止递归），子 run 独立落库并回传结论，不污染主会话。
 - **自动化**：手动 / 固定间隔 / 每天定时任务；后台调度器新建独立会话执行并记录；设置 → 自动化。
 - **评测与回放**：金标准用例 + 断言（contains / not_contains / regex / tool_used / tool_not_used）、逐用例报告导出、历史 run 一键回放对比；`pnpm eval -- --suite <套件>` CLI。
+- **插件**：内置精选插件目录（代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手）+ 插件包（`glass-harness-plugin` JSON）导入 / 导出（技能 + 自定义命令）；设置 → 扩展 → 插件。
+- **示例任务库 & Onboarding 2.0**：8 个中英双语模板（写作 / 编程 / 分析 / 自动化），欢迎页分类筛选 + 一键填入；引导完成页可直接从示例任务开始。
+- **主题与语言**：深色 / 浅色 / 跟随系统；简体中文 / English（核心界面文案，设置 → 通用切换）。
+- **分发与自动更新**：electron-builder 产出 macOS dmg + zip（arm64 / x64）、Windows NSIS x64 配置；`electron-updater` 检查更新 / 下载进度 / 重启安装（设置 → 通用 → 版本与更新）；`latest-mac.yml` 更新元数据；签名与公证走环境变量（见 `docs/release.md`）。
+- **诊断与反馈**：本地诊断快照（启动耗时 / 内存 / 日志目录）、opt-in 本地诊断记录（不上传）、复制诊断信息、反馈入口。
 - **工作区**：每个对话可绑定一个本地目录（目录浏览器 + 最近工作区）；文件树 / 过滤 / 预览 / Git 分支与变更；路径边界 + 符号链接检查，越界需审批。
 - **权限与审批**：只读 / 每步询问 / 自动 三种权限模式；macOS `sandbox-exec` 限制命令写入范围；写文件与命令执行前弹出审批卡（允许一次 / 本会话 / 本工作区 / 始终允许 / 拒绝）；危险命令强制确认；审批记录写入 run trace。
 - **改动与回滚**：每次写文件记录 before/after 与 unified diff；文件面板支持 Git 分支 / 变更 / 新建工作树 / 「在文件夹中显示」；变更文件汇总条 + 一键回滚（逐字节恢复）；run trace 可导出 Markdown / JSON。
@@ -29,7 +34,7 @@
 - **上下文管理**：上下文详情浮层（各类 token 占比）、当前摘要查看、手动压缩、窗口覆盖、云端记忆/知识开关、`@kb:` / `@memory:` 引用。
 - **持久化**：Node 内置 `node:sqlite`（WAL），进程内版本化迁移，首次启动自动种子数据；重启不丢。
 - **桌面端**：Electron 打包运行时用 `utilityProcess` 托管内置 gateway（动态端口 + 健康检查 + 日志），preload 注入 API 地址；单实例锁。
-- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question；四期新增 MCP stdio / HTTP、Skills、自定义命令、规则、子 agent、自动化、评测 / 回放），共 49 个。
+- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question；四期新增 MCP stdio / HTTP、Skills、自定义命令、规则、子 agent、自动化、评测 / 回放、插件安装 / 导入导出），共 50 个。
 
 ## 启动
 
@@ -52,7 +57,9 @@ pnpm dev                # 开发：gateway(4000) + web(5173) + electron
 pnpm build              # 构建 contracts/db/gateway(bundle)/web
 pnpm test               # 编译并运行网关全部测试
 pnpm eval -- --list     # 列出评测套件；pnpm eval -- --suite <套件> [--out report.md] 重复执行评测
-pnpm package            # 构建并打包 macOS .app（electron-builder --dir）
+pnpm package            # 构建并打包当前平台（electron-builder）
+pnpm package:mac        # macOS dmg + zip（arm64 与 x64）
+pnpm package:win        # Windows NSIS x64（需在 Windows 构建机执行）
 ```
 
 只跑后端：
@@ -70,7 +77,7 @@ apps/web             React 工作台：对话 / 资料（知识库 · 记忆）/
 apps/desktop         Electron 主进程与 preload（打包时托管 gateway）
 packages/contracts   前后端共享的 Zod 合约与流式事件类型
 packages/db          node:sqlite 封装、schema 迁移（v1–v3）与种子数据
-docs                 架构说明
+docs                 架构说明、产品路线图、发布手册、发布说明、商业化方案、静态文档站（docs/site/index.html）
 ```
 
 ## 关键 API
@@ -96,3 +103,13 @@ docs                 架构说明
 产品迭代与一期验收记录见 [docs/product-roadmap.md](docs/product-roadmap.md)；记忆与知识库设计见 [docs/memory-knowledge-design.md](docs/memory-knowledge-design.md)；版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 产品迭代规划与功能清单见 [docs/product-roadmap.md](docs/product-roadmap.md)。
+
+
+## 发布与文档
+
+- 发布手册（打包 / 签名 / 公证 / 更新源）：`docs/release.md`
+- 发布说明：`docs/releases/v1.0.0.md`
+- 产品路线图（一至五期进度）：`docs/product-roadmap.md`
+- 商业化方案（待拍板）：`docs/business-model.md`
+- 静态文档站：`docs/site/index.html`
+- 更新日志：`CHANGELOG.md`
