@@ -234,17 +234,22 @@ async function createWindow() {
     loadTarget = { kind: 'file', value: webIndex };
   }
 
+  const isMac = process.platform === 'darwin';
+  const isWindows = process.platform === 'win32';
+
   mainWindow = new BrowserWindow({
     width: 1480,
     height: 960,
     minWidth: 1120,
     minHeight: 720,
-    backgroundColor: '#08111e',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-    ...(process.platform === 'win32'
-      ? { titleBarOverlay: { color: '#08111e', symbolColor: '#eef5ff', height: 44 } }
+    backgroundColor: '#111214',
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    // macOS 红绿灯垂直居中在 38px 的窗口标题安全区（--window-chrome）内
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 12 } } : {}),
+    // Windows 使用系统窗口控件叠加层，颜色与主区域背景保持一致
+    ...(isWindows
+      ? { titleBarOverlay: { color: '#111214', symbolColor: '#ececef', height: 40 } }
       : {}),
-    trafficLightPosition: { x: 16, y: 16 },
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,

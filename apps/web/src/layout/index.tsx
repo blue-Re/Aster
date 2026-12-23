@@ -283,6 +283,7 @@ export function AppLayout() {
 
   return (
     <div className="app-shell">
+      <div className="window-drag" aria-hidden="true" />
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">GH</div>

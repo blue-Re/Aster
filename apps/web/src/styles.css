@@ -16,6 +16,9 @@
   --danger: #e26d64;
   --danger-soft: rgba(226, 109, 100, 0.1);
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  /* 侧边栏宽度与桌面端顶部窗口标题安全区高度（web 下为 0） */
+  --sidebar-w: 264px;
+  --window-chrome: 0px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", system-ui, sans-serif;
   font-family: var(--font);
@@ -103,7 +106,7 @@ a {
 }
 
 .sidebar {
-  width: 264px;
+  width: var(--sidebar-w);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -422,6 +425,67 @@ a {
   overflow: hidden;
   background: radial-gradient(1100px 460px at 50% -18%, rgba(227, 168, 105, 0.055), transparent 65%),
     var(--bg);
+}
+
+/* ------------------------------------------------------------------ */
+/* Desktop window chrome (Electron)                                    */
+/* ------------------------------------------------------------------ */
+
+.window-drag {
+  display: none;
+}
+
+html.is-desktop.platform-darwin {
+  --window-chrome: 38px;
+}
+
+html.is-desktop.platform-win32 {
+  --window-chrome: 40px;
+}
+
+html.is-desktop .app-shell {
+  position: relative;
+}
+
+/*
+ * 顶部安全区：sidebar / main-area 自身增加上内边距（而不是给 app-shell 加），
+ * 这样两侧的背景色仍然铺满到窗口最顶端，透明拖拽条覆盖其上不会出现色块接缝。
+ */
+html.is-desktop .sidebar {
+  padding-top: calc(12px + var(--window-chrome));
+}
+
+html.is-desktop .main-area {
+  padding-top: var(--window-chrome);
+}
+
+/* 覆盖整个窗口宽度的透明拖拽条：任意页面都能拖动窗口 */
+html.is-desktop .window-drag {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--window-chrome);
+  z-index: 1;
+  -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 额外的拖拽区域：侧边栏品牌区、对话标题栏的空白处 */
+html.is-desktop .sidebar .brand,
+html.is-desktop .chat-header {
+  -webkit-app-region: drag;
+}
+
+/* 拖拽区域内的可交互元素必须排除，否则无法点击 */
+html.is-desktop .sidebar .brand button,
+html.is-desktop .sidebar .brand a,
+html.is-desktop .chat-header button,
+html.is-desktop .chat-header input,
+html.is-desktop .chat-header a {
+  -webkit-app-region: no-drag;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2141,8 +2205,8 @@ h4.md-heading {
 }
 
 @media (max-width: 1040px) {
-  .sidebar {
-    width: 228px;
+  :root {
+    --sidebar-w: 228px;
   }
 
   .panel-grid {
