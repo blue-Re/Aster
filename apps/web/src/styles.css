@@ -16,6 +16,17 @@
   --danger: #e26d64;
   --danger-soft: rgba(226, 109, 100, 0.1);
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  /* 语义色：内嵌背景 / 悬停 / 滚动条 / 语义文本（浅色主题会覆盖） */
+  --inset: var(--inset);
+  --inset-2: var(--inset-2);
+  --hover-bg: rgba(255, 255, 255, 0.05);
+  --hover-bg-strong: rgba(255, 255, 255, 0.09);
+  --scroll-thumb: rgba(255, 255, 255, 0.1);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.2);
+  --danger-text: var(--danger-text);
+  --success-text: var(--success-text);
+  --overlay-bg: rgba(0, 0, 0, 0.55);
+  --shadow-soft: rgba(0, 0, 0, 0.22);
   /* 侧边栏宽度与桌面端顶部窗口标题安全区高度（web 下为 0） */
   --sidebar-w: 264px;
   --window-chrome: 0px;
@@ -222,7 +233,7 @@ a {
   padding: 7px 9px;
   border-radius: 8px;
   background: var(--danger-soft);
-  color: #f0aaa3;
+  color: var(--danger-text);
   font-size: 12px;
 }
 
@@ -243,7 +254,7 @@ a {
 }
 
 .conv-item:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--hover-bg);
 }
 
 .conv-item.active {
@@ -291,9 +302,9 @@ a {
   transform: translateY(-50%);
   padding: 2px;
   border-radius: 8px;
-  background: #1b1d22;
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  box-shadow: -10px 0 12px #1b1d22;
+  box-shadow: -10px 0 12px var(--surface-2);
 }
 
 .conv-item:hover .conv-actions,
@@ -314,7 +325,7 @@ a {
 }
 
 .icon-btn:hover {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--hover-bg-strong);
   color: var(--text);
 }
 
@@ -323,7 +334,7 @@ a {
 }
 
 .icon-btn.danger:hover {
-  color: #f0aaa3;
+  color: var(--danger-text);
 }
 
 .conv-rename {
@@ -360,7 +371,7 @@ a {
 
 .archived-toggle:hover {
   color: var(--text-2);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--hover-bg);
 }
 
 .archived-toggle .count {
@@ -407,7 +418,7 @@ a {
 }
 
 .side-link:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--hover-bg);
   color: var(--text);
 }
 
@@ -715,7 +726,7 @@ html.is-desktop .chat-header a {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
@@ -850,7 +861,7 @@ html.is-desktop .chat-header a {
 .tool-body {
   padding: 10px 12px;
   border-top: 1px solid var(--border);
-  background: #101114;
+  background: var(--inset);
   font-family: var(--mono);
   font-size: 12px;
   color: var(--text-2);
@@ -1031,7 +1042,7 @@ html.is-desktop .chat-header a {
   border: 1px solid rgba(226, 109, 100, 0.22);
   border-radius: 8px;
   background: var(--danger-soft);
-  color: #f0aaa3;
+  color: var(--danger-text);
   font-size: 13px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -1080,7 +1091,7 @@ html.is-desktop .chat-header a {
   border: 1px solid rgba(226, 109, 100, 0.25);
   border-radius: 9px;
   background: var(--danger-soft);
-  color: #f2b3ad;
+  color: var(--danger-text);
   font-size: 13px;
 }
 
@@ -1320,7 +1331,7 @@ h4.md-heading {
   margin: 12px 0;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #0d0e11;
+  background: var(--inset-2);
   overflow: hidden;
 }
 
@@ -1520,7 +1531,7 @@ h4.md-heading {
 }
 
 .btn-ghost.danger {
-  color: #e89a92;
+  color: var(--danger-text);
 }
 
 .btn-ghost.danger:hover:not(:disabled) {
@@ -1548,7 +1559,7 @@ h4.md-heading {
 }
 
 .link-btn.danger {
-  color: #e89a92;
+  color: var(--danger-text);
 }
 
 .link-btn:disabled {
@@ -1597,7 +1608,7 @@ h4.md-heading {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 13px;
   font-family: inherit;
@@ -1838,7 +1849,7 @@ h4.md-heading {
 }
 
 .base-del:hover {
-  color: #e89a92;
+  color: var(--danger-text);
 }
 
 .doc-list {
@@ -1898,7 +1909,7 @@ h4.md-heading {
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #131418;
+  background: var(--inset-2);
 }
 
 .result-head {
@@ -2163,7 +2174,7 @@ h4.md-heading {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #131418;
+  background: var(--inset-2);
 }
 
 .stat span {
@@ -2417,7 +2428,7 @@ h4.md-heading {
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #131418;
+  background: var(--inset-2);
   color: var(--text);
   text-align: left;
   cursor: pointer;
@@ -2493,7 +2504,7 @@ h4.md-heading {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #131418;
+  background: var(--inset-2);
   color: var(--text);
   text-align: left;
   cursor: pointer;
@@ -2631,13 +2642,13 @@ h4.md-heading {
 .test-result.ok {
   border: 1px solid rgba(111, 191, 143, 0.25);
   background: rgba(111, 191, 143, 0.1);
-  color: #9ad3b1;
+  color: var(--success-text);
 }
 
 .test-result.fail {
   border: 1px solid rgba(226, 109, 100, 0.25);
   background: var(--danger-soft);
-  color: #f0aaa3;
+  color: var(--danger-text);
 }
 
 .test-result button {
@@ -2999,7 +3010,7 @@ button.context-ring {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 13px;
   outline: none;
@@ -3110,7 +3121,7 @@ button.context-ring {
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--muted);
 }
 
@@ -3210,7 +3221,7 @@ button.context-ring {
   padding: 12px 14px;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: #131418;
+  background: var(--inset-2);
 }
 
 .approval-card.risk-high {
@@ -3242,7 +3253,7 @@ button.context-ring {
 }
 
 .risk-tag.high {
-  color: #f0aaa3;
+  color: var(--danger-text);
   background: rgba(226, 109, 100, 0.14);
 }
 
@@ -3268,7 +3279,7 @@ button.context-ring {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text-2);
   font-family: var(--mono);
   font-size: 12px;
@@ -3312,7 +3323,7 @@ button.context-ring {
   padding: 7px 9px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 13px;
   outline: none;
@@ -3437,7 +3448,7 @@ button.context-ring {
 .tool-live-output {
   padding: 8px 10px;
   border-top: 1px solid var(--border);
-  background: #0d0e11;
+  background: var(--inset-2);
 }
 
 .tool-live-output pre {
@@ -3466,8 +3477,8 @@ button.context-ring {
   line-height: 1.55;
 }
 
-.diff-add { color: #9ad3b1; }
-.diff-del { color: #f0aaa3; }
+.diff-add { color: var(--success-text); }
+.diff-del { color: var(--danger-text); }
 .diff-hunk { color: var(--accent); }
 .diff-ctx { color: var(--text-2); }
 
@@ -3621,13 +3632,13 @@ button.context-ring {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 13px;
 }
 
 .select-field .select-trigger:hover:not(:disabled) {
-  background: #101114;
+  background: var(--inset);
   border-color: rgba(227, 168, 105, 0.5);
 }
 
@@ -3694,7 +3705,7 @@ button.context-ring {
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #131418;
+  background: var(--inset-2);
 }
 
 .citations-title {
@@ -3893,7 +3904,7 @@ button.context-ring {
   padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 12.5px;
   outline: none;
@@ -3945,13 +3956,13 @@ button.context-ring {
 .status-pill.connected {
   border-color: rgba(111, 191, 143, 0.3);
   background: rgba(111, 191, 143, 0.12);
-  color: #9ad3b1;
+  color: var(--success-text);
 }
 
 .status-pill.error {
   border-color: rgba(226, 109, 100, 0.3);
   background: var(--danger-soft);
-  color: #f0aaa3;
+  color: var(--danger-text);
 }
 
 .status-pill.disabled,
@@ -3966,13 +3977,13 @@ button.context-ring {
 }
 
 .danger-text {
-  color: #f0aaa3;
+  color: var(--danger-text);
 }
 
 .test-result.err {
   border: 1px solid rgba(226, 109, 100, 0.25);
   background: var(--danger-soft);
-  color: #f0aaa3;
+  color: var(--danger-text);
 }
 
 /* 二级 tabs（设置 → 扩展） */
@@ -4057,7 +4068,7 @@ button.context-ring {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #0f1013;
+  background: var(--inset);
   color: var(--text-2);
   font-family: var(--mono);
   font-size: 12px;
@@ -4070,7 +4081,7 @@ button.context-ring {
   margin-top: 6px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #0f1013;
+  background: var(--inset);
   overflow: hidden;
 }
 
@@ -4130,7 +4141,7 @@ button.context-ring {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4173,7 +4184,7 @@ button.context-ring {
   padding-left: 10px;
   padding-right: 10px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--hover-bg);
 }
 
 .eval-suite-name {
@@ -4230,7 +4241,7 @@ button.context-ring {
   padding: 7px 9px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #101114;
+  background: var(--inset);
   color: var(--text);
   font-size: 12.5px;
   outline: none;
@@ -4285,7 +4296,7 @@ button.context-ring {
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: #101114;
+  background: var(--inset);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -4332,11 +4343,11 @@ button.context-ring {
 }
 
 .eval-check.ok {
-  color: #9ad3b1;
+  color: var(--success-text);
 }
 
 .eval-check.bad {
-  color: #f0aaa3;
+  color: var(--danger-text);
 }
 
 .eval-check-detail {
@@ -4447,6 +4458,293 @@ button.context-ring {
 }
 
 .run-replay-error {
-  color: #f0aaa3;
+  color: var(--danger-text);
   font-size: 12px;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* 主题：浅色（html[data-theme='light']）                              */
+/* ------------------------------------------------------------------ */
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f5f2;
+  --bg-sidebar: #eeece7;
+  --surface: #ffffff;
+  --surface-2: #f1efea;
+  --surface-3: #e4e1da;
+  --border: rgba(24, 24, 30, 0.1);
+  --border-strong: rgba(24, 24, 30, 0.18);
+  --text: #1d1e22;
+  --text-2: #454852;
+  --muted: #6b707c;
+  --faint: #9296a1;
+  --accent: #b06a26;
+  --accent-soft: rgba(176, 106, 38, 0.12);
+  --success: #2e8b57;
+  --danger: #c2483f;
+  --danger-soft: rgba(194, 72, 63, 0.09);
+  --inset: #f5f4f0;
+  --inset-2: #efede8;
+  --hover-bg: rgba(24, 24, 30, 0.05);
+  --hover-bg-strong: rgba(24, 24, 30, 0.09);
+  --scroll-thumb: rgba(24, 24, 30, 0.18);
+  --scroll-thumb-hover: rgba(24, 24, 30, 0.3);
+  --danger-text: #ab3a31;
+  --success-text: #206c43;
+  --overlay-bg: rgba(40, 40, 46, 0.35);
+  --shadow-soft: rgba(30, 30, 40, 0.12);
+}
+
+html[data-theme='light'] body {
+  background: var(--bg);
+}
+
+html[data-theme='light'] .palette-overlay,
+html[data-theme='light'] .onboarding-overlay,
+html[data-theme='light'] .modal-backdrop {
+  background: var(--overlay-bg);
+}
+
+html[data-theme='light'] .main-area {
+  background: radial-gradient(1100px 460px at 50% -18%, rgba(176, 106, 38, 0.06), transparent 65%),
+    var(--bg);
+}
+
+html[data-theme='light'] .composer,
+html[data-theme='light'] .palette,
+html[data-theme='light'] .onboarding-card,
+html[data-theme='light'] .mention-popover,
+html[data-theme='light'] .context-popover,
+html[data-theme='light'] .context-tooltip,
+html[data-theme='light'] .select-menu {
+  box-shadow: 0 12px 34px rgba(30, 30, 40, 0.16);
+}
+
+html[data-theme='light'] .run-details,
+html[data-theme='light'] .eval-result,
+html[data-theme='light'] .automation-runs,
+html[data-theme='light'] .template-preview,
+html[data-theme='light'] .resource-view,
+html[data-theme='light'] .subagent-item {
+  background: var(--inset);
+}
+
+html[data-theme='light'] .user-bubble {
+  background: #e9e5dc;
+  color: var(--text);
+}
+
+html[data-theme='light'] .assistant-text code,
+html[data-theme='light'] .tool-cmd code {
+  color: var(--text);
+}
+
+html[data-theme='light'] .brand-mark {
+  color: #2a1b0a;
+}
+
+/* 模板库（对话欢迎页 + Onboarding 2.0） */
+.template-filter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 18px 0 12px;
+}
+
+.template-chip {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.template-chip:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.template-chip.active {
+  border-color: rgba(227, 168, 105, 0.45);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.template-grid.onboarding {
+  max-width: none;
+  margin-top: 8px;
+}
+
+.template-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.template-card:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.template-card > svg {
+  flex: none;
+  color: var(--faint);
+  transform: rotate(-90deg);
+}
+
+.template-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.template-card-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.template-card-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.onboarding-templates {
+  width: 100%;
+  margin: 4px 0 14px;
+  text-align: left;
+}
+
+.onboarding-templates-title {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* 插件市场 / 导入导出 */
+.plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.plugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--inset);
+}
+
+.plugin-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.plugin-card-desc {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.plugin-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.plugin-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: auto;
+}
+
+.plugin-io-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.upload-btn input {
+  display: none;
+}
+
+/* 通用设置：版本与更新 */
+.update-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.update-message {
+  flex: 1;
+  min-width: 160px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.update-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.update-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s;
 }

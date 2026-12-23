@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { Icon } from './icons';
 import { Select } from './select';
+import { useI18n, pickText } from '../lib/i18n';
 import { ProviderPreset, PROVIDER_PRESETS } from '../lib/providers';
 import { saveModelSecret } from '../lib/secrets';
+import { TASK_TEMPLATES } from '../lib/templates';
 import { useAppData } from '../state/app';
 import { getPref } from '../state/prefs';
 import type { DiscoveredModel } from '../types';
@@ -11,15 +13,21 @@ import type { DiscoveredModel } from '../types';
 type Step = 'source' | 'configure' | 'assistant' | 'done';
 type Source = 'local' | 'cloud' | 'existing';
 
-const STEP_LABELS = ['选择模型来源', '配置模型', '选择助手', '完成'];
+const STEP_KEYS = [
+  'onboarding.step.source',
+  'onboarding.step.configure',
+  'onboarding.step.assistant',
+  'onboarding.step.done',
+];
 
 export function Onboarding({
   onDone,
   onSkip,
 }: {
-  onDone: (result: { agentId: string; modelId: string }) => void;
+  onDone: (result: { agentId: string; modelId: string; prompt?: string }) => void;
   onSkip: () => void;
 }) {
+  const { t, lang } = useI18n();
   const { models, agents, health, refreshModels } = useAppData();
 
   const [step, setStep] = useState<Step>('source');
@@ -202,9 +210,7 @@ export function Onboarding({
     }
   };
 
-  const stepIndex = STEP_LABELS.indexOf(
-    step === 'source' ? '选择模型来源' : step === 'configure' ? '配置模型' : step === 'assistant' ? '选择助手' : '完成',
-  );
+  const stepIndex = step === 'source' ? 0 : step === 'configure' ? 1 : step === 'assistant' ? 2 : 3;
   const selectedModel = models.find((item) => item.id === selectedModelId) ?? null;
   const selectedAgent = agents.find((item) => item.id === selectedAgentId) ?? null;
 
@@ -214,19 +220,19 @@ export function Onboarding({
         <div className="onboarding-head">
           <div className="brand-mark">GH</div>
           <div>
-            <h1>欢迎使用 Glass Harness</h1>
-            <p>一分钟接入一个模型，就可以开始了。</p>
+            <h1>{t('onboarding.title')}</h1>
+            <p>{t('onboarding.subtitle')}</p>
           </div>
         </div>
 
         <div className="onboarding-steps">
-          {STEP_LABELS.map((label, index) => (
+          {STEP_KEYS.map((key, index) => (
             <div
-              key={label}
+              key={key}
               className={`onboarding-step ${index === stepIndex ? 'active' : ''} ${index < stepIndex ? 'done' : ''}`}
             >
               <span className="onboarding-step-index">{index < stepIndex ? '✓' : index + 1}</span>
-              <span>{label}</span>
+              <span>{t(key)}</span>
             </div>
           ))}
         </div>
@@ -241,8 +247,8 @@ export function Onboarding({
                   <Icon name="model" size={20} />
                 </span>
                 <span className="onboarding-option-main">
-                  <strong>连接云端 API</strong>
-                  <span>DeepSeek、OpenAI、OpenRouter、硅基流动… 填入 API Key 即可</span>
+                  <strong>{t('onboarding.cloud.title')}</strong>
+                  <span>{t('onboarding.cloud.sub')}</span>
                 </span>
                 <Icon name="chevron" size={14} />
               </button>
@@ -251,14 +257,14 @@ export function Onboarding({
                   <Icon name="spark" size={20} />
                 </span>
                 <span className="onboarding-option-main">
-                  <strong>使用本机 Ollama</strong>
-                  <span>{health?.ollama.reachable ? '已检测到本机 Ollama，自动发现已下载模型' : '自动发现本机 Ollama 里已下载的模型'}</span>
+                  <strong>{t('onboarding.local.title')}</strong>
+                  <span>{health?.ollama.reachable ? t('onboarding.local.subOn') : t('onboarding.local.subOff')}</span>
                 </span>
                 <Icon name="chevron" size={14} />
               </button>
               {models.length > 0 && (
                 <button className="link-btn onboarding-existing" onClick={() => chooseSource('existing')}>
-                  已有模型，直接使用 →
+                  {t('onboarding.existing')}
                 </button>
               )}
             </div>
@@ -291,7 +297,7 @@ export function Onboarding({
               )}
               <div className="onboarding-actions">
                 <button className="link-btn" onClick={() => setStep('source')}>
-                  ← 返回
+                  {t('onboarding.back')}
                 </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => chooseSource('cloud')}>
                   改为连接云端 API
@@ -342,7 +348,7 @@ export function Onboarding({
               </div>
               <div className="onboarding-actions">
                 <button className="link-btn" onClick={() => setStep('source')}>
-                  ← 返回
+                  {t('onboarding.back')}
                 </button>
                 <span className="grow" />
                 <button className="btn btn-ghost btn-sm" onClick={() => void discoverCloud()} disabled={discoveringRemote}>
@@ -377,7 +383,7 @@ export function Onboarding({
 
           {step === 'assistant' && (
             <div className="onboarding-assistant">
-              <p className="onboarding-tip">新对话默认使用哪个助手？</p>
+              <p className="onboarding-tip">{t('onboarding.assistantTip')}</p>
               <div className="onboarding-agents">
                 {agents.map((agent) => (
                   <button
@@ -393,18 +399,18 @@ export function Onboarding({
                     {selectedAgentId === agent.id && <Icon name="check" size={16} />}
                   </button>
                 ))}
-                {agents.length === 0 && <div className="empty-state">还没有助手，稍后可在 设置 → 助手 中创建。</div>}
+                {agents.length === 0 && <div className="empty-state">{t('onboarding.assistantEmpty')}</div>}
               </div>
               <div className="onboarding-actions">
                 <button
                   className="link-btn"
                   onClick={() => setStep(models.length > 0 ? 'source' : 'configure')}
                 >
-                  ← 返回
+                  {t('onboarding.back')}
                 </button>
                 <span className="grow" />
                 <button className="btn btn-primary btn-sm" disabled={!selectedAgentId} onClick={() => setStep('done')}>
-                  下一步
+                  {t('onboarding.next')}
                 </button>
               </div>
             </div>
@@ -415,21 +421,43 @@ export function Onboarding({
               <div className="welcome-mark">
                 <Icon name="check" size={22} />
               </div>
-              <h2>准备好了</h2>
+              <h2>{t('onboarding.ready')}</h2>
               <p>
-                默认模型：<strong>{selectedModel?.name ?? '沿用助手默认模型'}</strong>
+                {t('onboarding.defaultModel')}
+                <strong>{selectedModel?.name ?? t('onboarding.followAgentModel')}</strong>
                 {selectedAgent ? (
                   <>
                     {' '}
-                    · 默认助手：<strong>{selectedAgent.name}</strong>
+                    · {t('onboarding.defaultAgent')}
+                    <strong>{selectedAgent.name}</strong>
                   </>
                 ) : null}
               </p>
+              <div className="onboarding-templates">
+                <div className="onboarding-templates-title">{t('onboarding.tryTemplates')}</div>
+                <div className="template-grid onboarding">
+                  {TASK_TEMPLATES.slice(0, 4).map((item) => (
+                    <button
+                      key={item.id}
+                      className="template-card"
+                      onClick={() =>
+                        onDone({ agentId: selectedAgentId, modelId: selectedModelId, prompt: pickText(item.prompt, lang) })
+                      }
+                    >
+                      <span className="template-card-main">
+                        <span className="template-card-title">{pickText(item.title, lang)}</span>
+                        <span className="template-card-desc">{pickText(item.description, lang)}</span>
+                      </span>
+                      <Icon name="chevron" size={14} />
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 className="btn btn-primary"
                 onClick={() => onDone({ agentId: selectedAgentId, modelId: selectedModelId })}
               >
-                开始对话
+                {t('onboarding.start')}
               </button>
             </div>
           )}
@@ -437,7 +465,7 @@ export function Onboarding({
 
         <div className="onboarding-foot">
           <button className="link-btn" onClick={onSkip}>
-            跳过，稍后设置
+            {t('onboarding.skip')}
           </button>
         </div>
       </div>

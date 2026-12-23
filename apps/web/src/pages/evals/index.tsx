@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
+import { useI18n } from '../../lib/i18n';
 import { useAppData } from '../../state/app';
 import type {
   EvalAssertion,
@@ -141,6 +142,7 @@ function CaseResultCard({ result }: { result: EvalCaseResult }) {
 }
 
 export function EvalsPage() {
+  const { t } = useI18n();
   const { agents, models } = useAppData();
   const [suites, setSuites] = useState<EvalSuite[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -329,8 +331,8 @@ export function EvalsPage() {
       <div className="page-inner">
         <header className="page-header">
           <div>
-            <h1 className="page-title">评测</h1>
-            <p className="page-desc">金标准用例 + 断言 + 可重复执行的回归报告；历史 run 可一键回放。</p>
+            <h1 className="page-title">{t('evals.title')}</h1>
+            <p className="page-desc">{t('evals.desc')}</p>
           </div>
         </header>
 

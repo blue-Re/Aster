@@ -3,12 +3,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
+import { useI18n } from '../../lib/i18n';
 import { PROVIDER_PRESETS } from '../../lib/providers';
 import { deleteModelSecret, listModelSecretIds, saveModelSecret } from '../../lib/secrets';
 import { useAppData } from '../../state/app';
 import type { Agent, DiscoveredModel, Model } from '../../types';
 import { AutomationPanel } from './automation-panel';
 import { ExtensionsPanel } from './extensions-panel';
+import { GeneralPanel } from './general-panel';
 
 /* ------------------------------------------------------------------ */
 /* 模型                                                                */
@@ -1217,15 +1219,17 @@ function DataPanel() {
 /* ------------------------------------------------------------------ */
 
 const TABS = [
-  { id: 'models', label: '模型' },
-  { id: 'agents', label: '助手' },
-  { id: 'tools', label: '工具' },
-  { id: 'extensions', label: '扩展' },
-  { id: 'automation', label: '自动化' },
-  { id: 'data', label: '数据与备份' },
+  { id: 'models', labelKey: 'settings.tab.models' },
+  { id: 'agents', labelKey: 'settings.tab.agents' },
+  { id: 'tools', labelKey: 'settings.tab.tools' },
+  { id: 'extensions', labelKey: 'settings.tab.extensions' },
+  { id: 'automation', labelKey: 'settings.tab.automation' },
+  { id: 'general', labelKey: 'settings.tab.general' },
+  { id: 'data', labelKey: 'settings.tab.data' },
 ] as const;
 
 export function SettingsPage() {
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab') ?? 'models';
   const tab = TABS.some((item) => item.id === raw) ? raw : 'models';
@@ -1235,8 +1239,8 @@ export function SettingsPage() {
       <div className="page-inner">
         <header className="page-header">
           <div>
-            <h1 className="page-title">设置</h1>
-            <p className="page-desc">模型接入、助手配置、扩展（MCP / 技能 / 命令 / 规则）、自动化与本地数据。</p>
+            <h1 className="page-title">{t('settings.title')}</h1>
+            <p className="page-desc">{t('settings.desc')}</p>
           </div>
         </header>
         <div className="tabs" role="tablist">
@@ -1248,7 +1252,7 @@ export function SettingsPage() {
               aria-selected={tab === item.id}
               onClick={() => setParams({ tab: item.id }, { replace: true })}
             >
-              {item.label}
+              {t(item.labelKey)}
             </button>
           ))}
         </div>
@@ -1257,6 +1261,7 @@ export function SettingsPage() {
         {tab === 'tools' && <ToolsPanel />}
         {tab === 'extensions' && <ExtensionsPanel />}
         {tab === 'automation' && <AutomationPanel />}
+        {tab === 'general' && <GeneralPanel />}
         {tab === 'data' && <DataPanel />}
       </div>
     </div>

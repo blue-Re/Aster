@@ -19,6 +19,8 @@ import {
   parseSlashInput,
   slashQueryOf,
 } from '../../lib/commands';
+import { useI18n, pickText } from '../../lib/i18n';
+import { TASK_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from '../../lib/templates';
 import { formatTokenUnit, formatTokenWithUnit } from '../../lib/tokens';
 import { useAppData } from '../../state/app';
 import { getPref, removePref, setPref } from '../../state/prefs';
@@ -37,12 +39,6 @@ import type {
   TodoItem,
   Workspace,
 } from '../../types';
-
-const STARTER_PROMPTS = [
-  '帮我把一段粗糙的会议记录整理成结构化纪要',
-  '给我一个学习新技术的 30 天计划，要求每周有可验证的产出',
-  '计算 128 × 42，并说明你的计算过程',
-];
 
 type LiveToolCall = {
   callId: string;
@@ -1140,6 +1136,8 @@ export function ChatPage() {
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [slashClosedFor, setSlashClosedFor] = useState<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [templateCategory, setTemplateCategory] = useState<'all' | TemplateCategory>('all');
+  const { t, lang } = useI18n();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1367,8 +1365,8 @@ export function ChatPage() {
     const builtin = BUILTIN_COMMANDS.filter((item) => item.name.startsWith(slashQuery)).map((item) => ({
       key: `builtin:${item.name}`,
       name: item.name,
-      description: item.description,
-      argumentHint: item.argumentHint,
+      description: t(`slash.${item.name}.desc`),
+      argumentHint: t(`slash.${item.name}.hint`),
       scope: 'builtin' as const,
       template: '',
     }));
@@ -1383,11 +1381,21 @@ export function ChatPage() {
         template: item.template,
       }));
     return [...builtin, ...custom].slice(0, 12);
-  }, [slashQuery, slashClosedFor, commands]);
+  }, [slashQuery, slashClosedFor, commands, t]);
 
   useEffect(() => {
     setSlashIndex(0);
   }, [slashQuery]);
+
+  // 首次引导 / Onboarding 2.0 完成后预填的示例任务（只消费一次）
+  useEffect(() => {
+    const pending = getPref('onboardingPrompt');
+    if (!pending) return;
+    removePref('onboardingPrompt');
+    handleInput(pending);
+    window.setTimeout(() => inputRef.current?.focus(), 60);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const reloadDetail = useCallback(async () => {
     if (!activeId) return;
@@ -1855,7 +1863,7 @@ export function ChatPage() {
       await submitText(expanded, { planMode });
       return true;
     }
-    setError(`未知命令：/${name}。输入 / 查看可用命令`);
+    setError(t('slash.unknown', { name }));
     return true;
   };
 
@@ -1998,7 +2006,7 @@ export function ChatPage() {
               {conversation.title}
             </button>
           ) : (
-            <span className="chat-title is-muted">新对话</span>
+            <span className="chat-title is-muted">{t('chat.newTitle')}</span>
           )}
           <span className="chat-agent">{agentName}</span>
         </div>
@@ -2063,12 +2071,10 @@ export function ChatPage() {
               <div className="welcome-mark">
                 <Icon name="spark" size={22} />
               </div>
-              <h1 className="welcome-title">先连接一个模型</h1>
-              <p className="welcome-sub">
-                可以用本机 Ollama，也可以用云端 API（DeepSeek、OpenAI、OpenRouter、硅基流动…）。
-              </p>
+              <h1 className="welcome-title">{t('chat.noModelTitle')}</h1>
+              <p className="welcome-sub">{t('chat.noModelSub')}</p>
               <Link className="btn btn-primary" to="/settings?tab=models">
-                去设置模型
+                {t('chat.goSettings')}
               </Link>
             </div>
           ) : activeId && !detail ? (
@@ -2078,17 +2084,39 @@ export function ChatPage() {
               <div className="welcome-mark">
                 <Icon name="spark" size={22} />
               </div>
-              <h1 className="welcome-title">今天想做点什么？</h1>
-              <p className="welcome-sub">
-                选一个任务开始，或直接在下方输入你的问题。本地模型与云端模型都可以用。
-              </p>
-              <div className="starter-grid">
-                {STARTER_PROMPTS.map((prompt) => (
-                  <button key={prompt} className="starter-card" onClick={() => pickStarter(prompt)}>
-                    <span>{prompt}</span>
-                    <Icon name="chevron" size={14} />
+              <h1 className="welcome-title">{t('chat.welcomeTitle')}</h1>
+              <p className="welcome-sub">{t('chat.welcomeSub')}</p>
+              <div className="template-filter" role="tablist" aria-label={t('chat.templates')}>
+                {TEMPLATE_CATEGORIES.map((category) => (
+                  <button
+                    key={category.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={templateCategory === category.id}
+                    className={`template-chip ${templateCategory === category.id ? 'active' : ''}`}
+                    onClick={() => setTemplateCategory(category.id)}
+                  >
+                    {pickText(category.label, lang)}
                   </button>
                 ))}
+              </div>
+              <div className="template-grid">
+                {TASK_TEMPLATES.filter((item) => templateCategory === 'all' || item.category === templateCategory).map(
+                  (item) => (
+                    <button
+                      key={item.id}
+                      className="template-card"
+                      onClick={() => pickStarter(pickText(item.prompt, lang))}
+                      title={pickText(item.description, lang)}
+                    >
+                      <span className="template-card-main">
+                        <span className="template-card-title">{pickText(item.title, lang)}</span>
+                        <span className="template-card-desc">{pickText(item.description, lang)}</span>
+                      </span>
+                      <Icon name="chevron" size={14} />
+                    </button>
+                  ),
+                )}
               </div>
             </div>
           ) : (
@@ -2333,8 +2361,8 @@ export function ChatPage() {
             rows={1}
             onChange={(event) => handleInput(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={running ? '正在回答…' : '给 Glass Harness 发消息…'}
-            aria-label="输入消息"
+            placeholder={running ? t('chat.placeholderRunning') : t('chat.placeholder')}
+            aria-label={t('chat.inputLabel')}
           />
           <div className="composer-bar">
             <div className="composer-tools">
@@ -2365,10 +2393,10 @@ export function ChatPage() {
                 type="button"
                 className={`plan-toggle ${planMode ? 'active' : ''}`}
                 onClick={() => setPlanMode((value) => !value)}
-                title="计划模式：只输出计划，不调用工具"
+                title={t('chat.planHint')}
               >
                 <Icon name="spark" size={12} />
-                计划
+                {t('chat.plan')}
               </button>
               <ContextRing plan={latestPlan} onClick={() => setContextOpen((value) => !value)} />
             </div>
@@ -2379,21 +2407,19 @@ export function ChatPage() {
                   type="button"
                   onClick={stop}
                   disabled={stopping}
-                  title="停止生成"
+                  title={t('chat.stop')}
                 >
                   <Icon name="stop" size={14} />
                 </button>
               ) : (
-                <button className="send-btn" type="submit" disabled={!input.trim()} title="发送">
+                <button className="send-btn" type="submit" disabled={!input.trim()} title={t('chat.send')}>
                   <Icon name="send" size={16} />
                 </button>
               )}
             </div>
           </div>
         </form>
-        <div className="composer-hint">
-          Enter 发送 · Shift + Enter 换行 · / 使用命令 · @ 引用文件 / 会话 / 知识库（@memory:关键词 引用记忆）· 计划模式只出方案不执行
-        </div>
+        <div className="composer-hint">{t('chat.hint')}</div>
       </div>
 
       {filePanelOpen && currentWorkspace && (

@@ -19,6 +19,7 @@ import type {
   McpTestResult,
   MemoryItem,
   Model,
+  PluginCatalogSummary,
   ReplayResult,
   RuleItem,
   Run,
@@ -350,6 +351,25 @@ export const api = {
     ),
   setRulesEnabled: (enabled: boolean) =>
     request<{ ok: boolean; enabled: boolean }>('/rules/settings', json('PUT', { enabled })),
+
+  // 四期：插件导入导出 & 内置精选目录
+  plugins: () =>
+    request<{ catalog: PluginCatalogSummary[]; installed: { skills: number; commands: number } }>('/plugins'),
+  installCatalogPlugin: (id: string) =>
+    request<{ ok: boolean; pluginId: string; pluginName: string; installed: { skills: string[]; commands: string[] } }>(
+      `/plugins/catalog/${encodeURIComponent(id)}/install`,
+      json('POST'),
+    ),
+  exportPluginBundle: async () => {
+    const response = await fetch(`${apiBase()}/plugins/export`);
+    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    return response.text();
+  },
+  importPluginBundle: (bundle: unknown) =>
+    request<{ ok: boolean; name: string; installed: { skills: string[]; commands: string[] } }>(
+      '/plugins/import',
+      json('POST', { bundle }),
+    ),
 
   // 四期：自动化
   automations: async () => (await request<{ items: Automation[] }>('/automations')).items,

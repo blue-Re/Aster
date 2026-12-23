@@ -4,19 +4,12 @@ import { api } from '../api';
 import { CommandPalette, type PaletteAction } from '../components/command-palette';
 import { Icon } from '../components/icons';
 import { Onboarding } from '../components/onboarding';
+import { useI18n } from '../lib/i18n';
 import { useAppData } from '../state/app';
 import { getPref, setPref } from '../state/prefs';
 import type { Conversation } from '../types';
 
 type GroupKey = 'pinned' | 'today' | 'yesterday' | 'week' | 'older';
-
-const GROUP_LABELS: Record<GroupKey, string> = {
-  pinned: '已置顶',
-  today: '今天',
-  yesterday: '昨天',
-  week: '7 天内',
-  older: '更早',
-};
 
 const GROUP_ORDER: GroupKey[] = ['pinned', 'today', 'yesterday', 'week', 'older'];
 
@@ -48,6 +41,7 @@ function shortTime(iso: string): string {
 
 export function AppLayout() {
   const { conversations, ready, refreshConversations } = useAppData();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -122,10 +116,10 @@ export function AppLayout() {
     }
     return GROUP_ORDER.filter((key) => buckets[key].length > 0).map((key) => ({
       key,
-      label: GROUP_LABELS[key],
+      label: t(`nav.${key}`),
       items: buckets[key],
     }));
-  }, [activeConversations]);
+  }, [activeConversations, t]);
 
   const patchConversation = async (id: string, patch: { pinned?: boolean; archived?: boolean; title?: string }) => {
     setActionError('');
@@ -177,10 +171,11 @@ export function AppLayout() {
     element?.focus();
   };
 
-  const closeOnboarding = (result?: { agentId: string; modelId: string }) => {
+  const closeOnboarding = (result?: { agentId: string; modelId: string; prompt?: string }) => {
     setPref('onboarded', '1');
     if (result?.agentId) setPref('defaultAgentId', result.agentId);
     if (result?.modelId) setPref('defaultModelId', result.modelId);
+    if (result?.prompt) setPref('onboardingPrompt', result.prompt);
     setOnboardingOpen(false);
     if (result) navigate('/chat');
   };
@@ -204,10 +199,10 @@ export function AppLayout() {
   }, []);
 
   const paletteActions: PaletteAction[] = [
-    { id: 'new-chat', label: '新对话', hint: '⌘⇧O', run: openNewChat },
+    { id: 'new-chat', label: t('nav.newChat'), hint: '⌘⇧O', run: openNewChat },
     { id: 'focus-input', label: '聚焦输入框', run: focusComposer },
-    { id: 'search', label: '搜索对话', run: focusSearch },
-    { id: 'library', label: '打开 资料', run: () => navigate('/library') },
+    { id: 'search', label: t('nav.searchLabel'), run: focusSearch },
+    { id: 'library', label: `${t('nav.library')}`, run: () => navigate('/library') },
     { id: 'settings', label: '打开 设置', run: () => navigate('/settings') },
     { id: 'models', label: '设置 · 模型', run: () => navigate('/settings?tab=models') },
     { id: 'agents', label: '设置 · 助手', run: () => navigate('/settings?tab=agents') },
@@ -292,7 +287,7 @@ export function AppLayout() {
 
         <button className="new-chat-btn" onClick={openNewChat}>
           <Icon name="plus" size={15} />
-          <span>新对话</span>
+          <span>{t('nav.newChat')}</span>
         </button>
 
         <div className="sidebar-search">
@@ -301,11 +296,11 @@ export function AppLayout() {
             id="sidebar-search-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索对话与内容（⌘K）"
-            aria-label="搜索对话"
+            placeholder={t('nav.search')}
+            aria-label={t('nav.searchLabel')}
           />
           {query && (
-            <button className="search-clear" onClick={() => setQuery('')} title="清空搜索">
+            <button className="search-clear" onClick={() => setQuery('')} title={t('nav.clearSearch')}>
               <Icon name="close" size={12} />
             </button>
           )}
@@ -313,10 +308,10 @@ export function AppLayout() {
 
         <div className="conv-list">
           {actionError && <div className="sidebar-error">{actionError}</div>}
-          {!ready && <div className="sidebar-empty">正在加载…</div>}
+          {!ready && <div className="sidebar-empty">{t('nav.loading')}</div>}
           {ready && groups.length === 0 && archivedConversations.length === 0 && (
             <div className="sidebar-empty">
-              {query.trim() ? (searching ? '正在搜索…' : '没有匹配的对话') : '还没有对话'}
+              {query.trim() ? (searching ? t('nav.searching') : t('nav.noMatches')) : t('nav.noConversations')}
             </div>
           )}
           {groups.map((group) => (
@@ -329,7 +324,7 @@ export function AppLayout() {
             <div className="conv-group archived-group">
               <button className="archived-toggle" onClick={() => setShowArchived((value) => !value)}>
                 <Icon name="archive" size={13} />
-                <span>已归档</span>
+                <span>{t('nav.archived')}</span>
                 <span className="count">{archivedConversations.length}</span>
                 <Icon name="chevron" size={12} className={`chevron ${showArchived ? 'open' : ''}`} />
               </button>
@@ -344,21 +339,21 @@ export function AppLayout() {
             className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
           >
             <Icon name="library" size={16} />
-            <span>资料</span>
+            <span>{t('nav.library')}</span>
           </NavLink>
           <NavLink
             to="/evals"
             className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
           >
             <Icon name="beaker" size={16} />
-            <span>评测</span>
+            <span>{t('nav.evals')}</span>
           </NavLink>
           <NavLink
             to="/settings"
             className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
           >
             <Icon name="settings" size={16} />
-            <span>设置</span>
+            <span>{t('nav.settings')}</span>
           </NavLink>
         </nav>
       </aside>

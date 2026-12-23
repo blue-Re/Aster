@@ -13,9 +13,52 @@ declare global {
       deleteSecret?: (modelId: string) => Promise<unknown>;
       listSecrets?: () => Promise<string[]>;
       openPath?: (targetPath: string) => Promise<unknown>;
+      openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
+      updater?: {
+        getState: () => Promise<UpdateState>;
+        check: () => Promise<UpdateState>;
+        download: () => Promise<UpdateState>;
+        install: () => Promise<{ ok: boolean; error?: string }>;
+        onStatus: (listener: (state: UpdateState) => void) => () => void;
+      };
+      diagnostics?: {
+        get: () => Promise<DiagnosticsSnapshot>;
+        getTelemetry: () => Promise<{ optIn: boolean }>;
+        setTelemetry: (optIn: boolean) => Promise<{ optIn: boolean }>;
+        report: (event: string, data?: Record<string, unknown>) => Promise<{ ok: boolean }>;
+      };
     };
   }
 }
+
+export type UpdateState = {
+  status: 'idle' | 'checking' | 'available' | 'up-to-date' | 'downloading' | 'downloaded' | 'error' | 'unsupported';
+  message: string;
+  version: string | null;
+  releaseNotes: string | null;
+  releaseDate: string | null;
+  progress: number | null;
+  updatedAt: string | null;
+  supported?: boolean;
+  currentVersion?: string;
+  feedConfigured?: boolean;
+};
+
+export type DiagnosticsSnapshot = {
+  appVersion: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  platform: string;
+  arch: string;
+  packaged: boolean;
+  startupMs: number | null;
+  uptimeSeconds: number;
+  memoryMB: number;
+  userDataDir: string;
+  logsDir: string;
+  telemetryOptIn: boolean;
+};
 
 export type Model = {
   id: string;
@@ -403,4 +446,25 @@ export type ReplayResult = {
   sameOutput: boolean;
   sameTools: boolean;
   durationMs: number;
+};
+
+export type PluginCatalogSummary = {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  version: string;
+  tags: string[];
+  skills: string[];
+  commands: string[];
+};
+
+export type PluginBundle = {
+  format: string;
+  formatVersion: number;
+  name: string;
+  description: string;
+  exportedAt: string;
+  skills: Array<{ name: string; description: string; content: string }>;
+  commands: Array<{ name: string; description: string; argumentHint: string; template: string }>;
 };

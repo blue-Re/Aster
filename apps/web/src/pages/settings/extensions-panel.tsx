@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
@@ -6,19 +6,33 @@ import type {
   CommandInfo,
   McpServer,
   McpTestResult,
+  PluginCatalogSummary,
   RuleItem,
   SkillInfo,
   Workspace,
 } from '../../types';
 
-type Section = 'mcp' | 'skills' | 'commands' | 'rules';
+type Section = 'mcp' | 'skills' | 'commands' | 'rules' | 'plugins';
 
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'mcp', label: 'MCP 服务' },
   { id: 'skills', label: '技能' },
   { id: 'commands', label: '命令' },
   { id: 'rules', label: '规则' },
+  { id: 'plugins', label: '插件' },
 ];
+
+function downloadJsonFile(filename: string, text: string): void {
+  const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
 
 function parseLines(raw: string): string[] {
   return raw
@@ -1028,6 +1042,181 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 插件（导入 / 导出 / 内置精选目录）                                   */
+/* ------------------------------------------------------------------ */
+
+function PluginsSection() {
+  const [catalog, setCatalog] = useState<PluginCatalogSummary[]>([]);
+  const [installed, setInstalled] = useState({ skills: 0, commands: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [importing, setImporting] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const result = await api.plugins();
+      setCatalog(result.catalog);
+      setInstalled(result.installed);
+      setError('');
+    } catch (reason: any) {
+      setError(reason?.message ?? '加载插件目录失败');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const install = async (plugin: PluginCatalogSummary) => {
+    setBusyId(plugin.id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.installCatalogPlugin(plugin.id);
+      await load();
+      setNotice(
+        `已安装「${result.pluginName}」：技能 ${result.installed.skills.join('、') || '无'}；命令 ${
+          result.installed.commands.map((name) => `/${name}`).join('、') || '无'
+        }`,
+      );
+    } catch (reason: any) {
+      setError(reason?.message ?? '安装插件失败');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const exportBundle = async () => {
+    setError('');
+    setNotice('');
+    try {
+      const text = await api.exportPluginBundle();
+      downloadJsonFile('glass-harness-plugin.json', text);
+      setNotice('已导出插件包（包含你的全部用户级技能与自定义命令）');
+    } catch (reason: any) {
+      setError(reason?.message ?? '导出失败');
+    }
+  };
+
+  const importFile = async (file: File) => {
+    setImporting(true);
+    setError('');
+    setNotice('');
+    try {
+      const text = await file.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('文件不是合法的 JSON');
+      }
+      const result = await api.importPluginBundle(parsed);
+      await load();
+      setNotice(
+        `已导入「${result.name}」：技能 ${result.installed.skills.length} 个${
+          result.installed.skills.length ? `（${result.installed.skills.join('、')}）` : ''
+        }，命令 ${result.installed.commands.length} 个${
+          result.installed.commands.length ? `（${result.installed.commands.map((name) => `/${name}`).join('、')}）` : ''
+        }`,
+      );
+    } catch (reason: any) {
+      setError(reason?.message ?? '导入插件包失败');
+    } finally {
+      setImporting(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+
+  return (
+    <div className="stack">
+      <section className="panel-card">
+        <div className="panel-head">
+          <h2 className="panel-title">插件市场 · 内置精选</h2>
+          <span className="panel-sub">已安装用户级技能 {installed.skills} 个 · 自定义命令 {installed.commands} 个</span>
+        </div>
+        <p className="panel-sub panel-sub-block">
+          插件是「技能（SKILL.md）+ 自定义命令」的打包：安装后会写入用户级技能目录与命令目录，立即在对话里生效（输入 / 可看到新命令，模型可
+          load_skill 加载新技能）。离线可用；社区插件可以通过下面的「导出 / 导入插件包」交换。
+        </p>
+        {error && (
+          <div className="test-result err">
+            <span>{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div className="test-result ok">
+            <span>{notice}</span>
+          </div>
+        )}
+        {loading ? (
+          <div className="empty-state compact">正在加载插件目录…</div>
+        ) : (
+          <div className="plugin-grid">
+            {catalog.map((plugin) => (
+              <div className="plugin-card" key={plugin.id}>
+                <div className="plugin-card-head">
+                  <strong>{plugin.name}</strong>
+                  <span className="row-tag">v{plugin.version}</span>
+                </div>
+                <p className="plugin-card-desc">{plugin.description}</p>
+                <div className="plugin-card-meta">
+                  {plugin.tags.map((tag) => (
+                    <span className="assertion-chip" key={tag}>
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+                <div className="row-sub">
+                  技能：{plugin.skills.join('、') || '无'} · 命令：{plugin.commands.map((name) => `/${name}`).join('、') || '无'} ·{' '}
+                  {plugin.author}
+                </div>
+                <div className="plugin-card-actions">
+                  <button className="btn btn-primary btn-sm" onClick={() => void install(plugin)} disabled={busyId === plugin.id}>
+                    {busyId === plugin.id ? '安装中…' : '安装到我的扩展'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="panel-card">
+        <div className="panel-head">
+          <h2 className="panel-title">导入 / 导出插件包</h2>
+        </div>
+        <p className="panel-sub panel-sub-block">
+          插件包是 JSON 文件（<span className="mono">format: glass-harness-plugin</span>），包含若干技能与命令。导出会把当前全部用户级技能与自定义命令打成一个包；导入时同名技能
+          / 命令会被覆盖，写错的条目会在写入前整体校验并拒绝。
+        </p>
+        <div className="plugin-io-actions">
+          <button className="btn btn-ghost btn-sm" onClick={() => void exportBundle()}>
+            导出我的插件包（.json）
+          </button>
+          <label className="btn btn-ghost btn-sm upload-btn">
+            <Icon name="plus" size={14} /> {importing ? '导入中…' : '导入插件包…'}
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void importFile(file);
+              }}
+            />
+          </label>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 
 export function ExtensionsPanel() {
   const [section, setSection] = useState<Section>('mcp');
@@ -1067,7 +1256,7 @@ export function ExtensionsPanel() {
             {item.label}
           </button>
         ))}
-        {section !== 'mcp' && workspaces.length > 0 && (
+        {section !== 'mcp' && section !== 'plugins' && workspaces.length > 0 && (
           <div className="sub-tabs-right">
             <span className="muted-text">项目级扫描：</span>
             <Select
@@ -1084,6 +1273,7 @@ export function ExtensionsPanel() {
       {section === 'skills' && <SkillsSection workspaceId={workspaceId} />}
       {section === 'commands' && <CommandsSection workspaceId={workspaceId} />}
       {section === 'rules' && <RulesSection workspaceId={workspaceId} />}
+      {section === 'plugins' && <PluginsSection />}
     </div>
   );
 }
