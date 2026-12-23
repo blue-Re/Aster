@@ -20,6 +20,7 @@ import type {
   MemoryItem,
   Model,
   PluginCatalogSummary,
+  ReasoningEffort,
   ReplayResult,
   RuleItem,
   Run,
@@ -118,7 +119,13 @@ export const api = {
   },
   createConversation: (
     agentId: string,
-    options: { title?: string; modelId?: string | null; workspaceId?: string | null } = {},
+    options: {
+      title?: string;
+      modelId?: string | null;
+      workspaceId?: string | null;
+      contextWindowOverride?: number | null;
+      reasoningEffort?: ReasoningEffort;
+    } = {},
   ) =>
     request<Conversation>(
       '/conversations',
@@ -127,6 +134,10 @@ export const api = {
         ...(options.title ? { title: options.title } : {}),
         ...(options.modelId !== undefined ? { modelId: options.modelId } : {}),
         ...(options.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
+        ...(options.contextWindowOverride !== undefined
+          ? { contextWindowOverride: options.contextWindowOverride }
+          : {}),
+        ...(options.reasoningEffort !== undefined ? { reasoningEffort: options.reasoningEffort } : {}),
       }),
     ),
   conversation: (id: string) => request<ConversationDetail>(`/conversations/${id}`),
@@ -143,6 +154,7 @@ export const api = {
       memoryMode?: 'auto' | 'off';
       knowledgeBaseIds?: string[] | null;
       contextWindowOverride?: number | null;
+      reasoningEffort?: ReasoningEffort;
       allowMemoryToCloud?: boolean;
       allowKnowledgeToCloud?: boolean;
     },

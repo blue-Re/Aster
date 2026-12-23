@@ -63,10 +63,14 @@ function isCloudEndpoint(baseUrl: string | null | undefined, provider: string): 
   if (!baseUrl) return false;
   try {
     const host = new URL(baseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local')) return false;
-    if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return false;
+    if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '0.0.0.0') return false;
+    if (host.endsWith('.local')) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.)/.test(host)) return false;
     const match = host.match(/^172\.(\d+)\./);
     if (match && Number(match[1]) >= 16 && Number(match[1]) <= 31) return false;
+    const cgnat = host.match(/^100\.(\d+)\./);
+    if (cgnat && Number(cgnat[1]) >= 64 && Number(cgnat[1]) <= 127) return false;
+    if (/^f[cd][0-9a-f]{2}:/i.test(host) || /^fe80:/i.test(host)) return false;
     return true;
   } catch {
     return true;
@@ -325,6 +329,12 @@ export class AgentRuntime {
       // 4. 工具循环
       const messages = [...assembled.messages];
       const inputBudget = assembled.plan.inputBudget;
+      const reasoningEffort =
+        capabilities.includes('reasoning') &&
+        conversation.reasoningEffort &&
+        conversation.reasoningEffort !== 'auto'
+          ? conversation.reasoningEffort
+          : undefined;
       let finalText = '';
       let finished = false;
 
@@ -340,6 +350,7 @@ export class AgentRuntime {
             tools: tools.length > 0 ? tools : undefined,
             temperature: model.temperature,
             maxTokens: model.maxOutputTokens,
+            ...(reasoningEffort ? { reasoningEffort } : {}),
           },
           signal,
         )) {

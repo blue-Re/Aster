@@ -112,6 +112,9 @@ export class OpenAICompatibleProvider implements ChatProvider {
     if (stream) body.stream_options = { include_usage: true };
     if (typeof request.temperature === 'number') body.temperature = request.temperature;
     if (typeof request.maxTokens === 'number' && request.maxTokens > 0) body.max_tokens = request.maxTokens;
+    if (request.reasoningEffort && request.reasoningEffort !== 'auto') {
+      body.reasoning_effort = request.reasoningEffort;
+    }
     if (request.tools && request.tools.length > 0) body.tools = request.tools;
     return body;
   }

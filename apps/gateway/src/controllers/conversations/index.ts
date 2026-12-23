@@ -37,12 +37,25 @@ export class ConversationController {
       ctx.throw(400, '指定的工作区不存在');
     }
     ctx.status = 201;
-    ctx.body = this.conversations.create(
+    const created = this.conversations.create(
       result.data.agentId,
       result.data.title,
       result.data.modelId ?? null,
       result.data.workspaceId ?? null,
     );
+    if (result.data.contextWindowOverride !== undefined || result.data.reasoningEffort !== undefined) {
+      const configured = this.conversations.update(created.id, {
+        ...(result.data.contextWindowOverride !== undefined
+          ? { contextWindowOverride: result.data.contextWindowOverride }
+          : {}),
+        ...(result.data.reasoningEffort !== undefined
+          ? { reasoningEffort: result.data.reasoningEffort }
+          : {}),
+      });
+      ctx.body = configured ?? created;
+      return;
+    }
+    ctx.body = created;
   }
 
   async get(ctx: Context) {

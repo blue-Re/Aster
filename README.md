@@ -26,15 +26,16 @@
 - **计划与任务**：计划模式（只出计划不调用工具 → 「按计划执行」）；`todo_write` 任务清单；`ask_user_question` 向用户提问；`@` 引用文件 / 目录 / 会话；手动压缩上下文（compact）。
 - **记忆 v2**：对话结束后由模型提炼（规则兜底）值得长期保留的偏好/身份/工作上下文/长期要求；写入前做近重复检测与置信度保护；支持归档旧记忆；召回用 BM25 + 中文 bigram 分词 + 新鲜度与使用频率加成，注入上下文受 token 预算约束；记忆页可手动增删改查、搜索、归档。
 - **知识库**：段落感知的递归切块（带重叠）、BM25 中文检索、文档管理与检索测试。
-- **模型接入（本地 + 云端）**：任何 OpenAI-compatible 服务（Ollama、LM Studio、llama.cpp、vLLM、DeepSeek、OpenAI、OpenRouter、硅基流动等）。服务商预设、自定义配置、模型能力标签（tools / vision / reasoning）、一键连接测试、云端 `/models` 拉取；对话内切换模型。
+- **模型接入（本地 + 云端）**：任何 OpenAI-compatible 服务（Ollama、LM Studio、llama.cpp、vLLM、DeepSeek、OpenAI、OpenRouter、硅基流动等）。服务商预设、自定义配置、模型能力标签（tools / vision / reasoning）、一键连接测试、云端 `/models` 拉取；对话内使用分组模型选择器切换本机 / 云端模型，并可按对话设置推理强度（自动 / 关闭 / 低 / 中 / 高，经 `reasoning_effort` 透传给声明 reasoning 能力的模型）。
 - **密钥安全**：云端 API Key 通过 Electron `safeStorage`（OS Keychain）加密保存，或引用环境变量（`apiKeyEnv`）；数据库与日志不落明文。
 - **产品化体验**：对话优先工作台（会话分组 / 搜索（标题 + 内容）/ 置顶 / 归档 / 重命名）、重新生成 / 编辑后重发 / 失败重试、上下文小环、运行详情折叠、首次启动引导、`⌘K` 命令面板；单会话导出 Markdown / JSON、SQLite 备份（VACUUM INTO）、数据目录设置、重置数据。
 - **记忆 v3**：作用域（全局 / 工作区 / 助手）多范围召回与筛选、单对话自动记忆开关、来源对话链接、近重复检测 + 一键清理、导出 / 导入、云端模型隐私开关。
 - **知识库 v2**：文件上传（md / txt / html / json / csv / pdf / docx，可拖拽）、URL 导入、索引状态与重新索引、Embedding 接入（OpenAI-compatible / Ollama）、BM25 + 向量混合检索（权重可调）、引用 `[n]` 溯源、按助手 / 会话挂载知识库。
-- **上下文管理**：上下文详情浮层（各类 token 占比）、当前摘要查看、手动压缩、窗口覆盖、云端记忆/知识开关、`@kb:` / `@memory:` 引用。
+- **上下文管理**：上下文详情浮层（各类 token 占比）、当前摘要查看、手动压缩、对话级窗口覆盖（快捷 32K / 128K / 256K / 1M 与 1,024–2,000,000 自定义，新对话发送前即可生效并随会话保存）、云端记忆/知识开关、`@kb:` / `@memory:` 引用。
+- **知识与记忆导航**：侧栏拆分为「知识库」与「记忆」两个明确入口，统一落在「知识与记忆」页面，替代泛化的「资料」命名。
 - **持久化**：Node 内置 `node:sqlite`（WAL），进程内版本化迁移，首次启动自动种子数据；重启不丢。
 - **桌面端**：Electron 打包运行时用 `utilityProcess` 托管内置 gateway（动态端口 + 健康检查 + 日志），preload 注入 API 地址；单实例锁。
-- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question；四期新增 MCP stdio / HTTP、Skills、自定义命令、规则、子 agent、自动化、评测 / 回放、插件安装 / 导入导出），共 50 个。
+- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question、1M 上下文与推理强度透传；四期新增 MCP stdio / HTTP、Skills、自定义命令、规则、子 agent、自动化、评测 / 回放、插件安装 / 导入导出），共 52 个。
 
 ## 启动
 
@@ -73,10 +74,10 @@ pnpm dev:gateway        # http://127.0.0.1:4000/api/health
 
 ```text
 apps/gateway         Koa 2 网关：Agent 运行时、上下文管理、记忆、检索、SSE API
-apps/web             React 工作台：对话 / 资料（知识库 · 记忆）/ 评测 / 设置（模型 · 助手 · 工具 · 扩展 · 自动化 · 数据与备份）
+apps/web             React 工作台：对话 / 知识与记忆（知识库 · 记忆）/ 评测 / 设置（模型 · 助手 · 工具 · 扩展 · 自动化 · 数据与备份）
 apps/desktop         Electron 主进程与 preload（打包时托管 gateway）
 packages/contracts   前后端共享的 Zod 合约与流式事件类型
-packages/db          node:sqlite 封装、schema 迁移（v1–v3）与种子数据
+packages/db          node:sqlite 封装、schema 迁移（v1–v10）与种子数据
 docs                 架构说明、产品路线图、发布手册、发布说明、商业化方案、静态文档站（docs/site/index.html）
 ```
 

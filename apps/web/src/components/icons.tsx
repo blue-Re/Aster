@@ -22,7 +22,10 @@ export type IconName =
   | 'arrowDown'
   | 'info'
   | 'folder'
-  | 'beaker';
+  | 'beaker'
+  | 'laptop'
+  | 'cloud'
+  | 'brain';
 
 const PATHS: Record<IconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
@@ -108,6 +111,22 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="M9 3h6M10 3v6l-5.5 9a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9V3" />
       <path d="M7.5 15h9" />
+    </>
+  ),
+  laptop: (
+    <>
+      <rect x="4" y="5" width="16" height="11" rx="2" />
+      <path d="M2.5 19h19M9 19h6" />
+    </>
+  ),
+  cloud: (
+    <path d="M7.2 18.5h9.6a4 4 0 0 0 .7-7.94 6 6 0 0 0-11.45-.75A4.5 4.5 0 0 0 7.2 18.5z" />
+  ),
+  brain: (
+    <>
+      <path d="M9.5 4.5a3 3 0 0 0-3 3 3 3 0 0 0-1.2 5.6A3 3 0 0 0 8 18.5a3 3 0 0 0 4-1.5v-11a2 2 0 0 0-2.5-1.5z" />
+      <path d="M14.5 4.5a3 3 0 0 1 3 3 3 3 0 0 1 1.2 5.6A3 3 0 0 1 16 18.5a3 3 0 0 1-4-1.5" />
+      <path d="M8.5 9.5c1.5 0 2 .8 2 2M15.5 9.5c-1.5 0-2 .8-2 2M9.2 14.5c1.3-.1 2 .5 2.2 1.5M14.8 14.5c-1.3-.1-2 .5-2.2 1.5" />
     </>
   ),
 };

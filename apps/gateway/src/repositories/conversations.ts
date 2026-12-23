@@ -15,6 +15,7 @@ export type ConversationRow = {
   memoryMode: 'auto' | 'off';
   knowledgeBaseIds: string[] | null;
   contextWindowOverride: number | null;
+  reasoningEffort: 'auto' | 'none' | 'low' | 'medium' | 'high';
   allowMemoryToCloud: boolean;
   allowKnowledgeToCloud: boolean;
   createdAt: string;
@@ -38,6 +39,7 @@ type RawConversation = {
   memory_mode: string | null;
   knowledge_base_ids: string | null;
   context_window_override: number | null;
+  reasoning_effort: string | null;
   allow_memory_to_cloud: number;
   allow_knowledge_to_cloud: number;
   created_at: string;
@@ -55,6 +57,10 @@ function parseKnowledgeBases(raw: string | null): string[] | null {
     // 损坏数据按 null（跟随助手）处理
   }
   return null;
+}
+
+function parseReasoningEffort(raw: string | null): ConversationRow['reasoningEffort'] {
+  return raw === 'none' || raw === 'low' || raw === 'medium' || raw === 'high' ? raw : 'auto';
 }
 
 function mapConversation(row: RawConversation): ConversationRow {
@@ -76,6 +82,7 @@ function mapConversation(row: RawConversation): ConversationRow {
       typeof row.context_window_override === 'number' && row.context_window_override > 0
         ? row.context_window_override
         : null,
+    reasoningEffort: parseReasoningEffort(row.reasoning_effort),
     allowMemoryToCloud: row.allow_memory_to_cloud !== 0,
     allowKnowledgeToCloud: row.allow_knowledge_to_cloud !== 0,
     createdAt: row.created_at,
@@ -161,6 +168,7 @@ export class ConversationRepository {
       memoryMode?: 'auto' | 'off';
       knowledgeBaseIds?: string[] | null;
       contextWindowOverride?: number | null;
+      reasoningEffort?: ConversationRow['reasoningEffort'];
       allowMemoryToCloud?: boolean;
       allowKnowledgeToCloud?: boolean;
       summary?: string | null;
@@ -172,7 +180,7 @@ export class ConversationRepository {
     const now = new Date().toISOString();
     this.db
       .prepare(
-        'UPDATE conversations SET title = ?, archived = ?, pinned = ?, agent_id = ?, model_id = ?, workspace_id = ?, permission_mode = ?, memory_mode = ?, knowledge_base_ids = ?, context_window_override = ?, allow_memory_to_cloud = ?, allow_knowledge_to_cloud = ?, summary = ?, summary_until_seq = ?, updated_at = ? WHERE id = ?',
+        'UPDATE conversations SET title = ?, archived = ?, pinned = ?, agent_id = ?, model_id = ?, workspace_id = ?, permission_mode = ?, memory_mode = ?, knowledge_base_ids = ?, context_window_override = ?, reasoning_effort = ?, allow_memory_to_cloud = ?, allow_knowledge_to_cloud = ?, summary = ?, summary_until_seq = ?, updated_at = ? WHERE id = ?',
       )
       .run(
         patch.title ?? existing.title,
@@ -191,6 +199,7 @@ export class ConversationRepository {
             ? null
             : JSON.stringify(existing.knowledgeBaseIds),
         patch.contextWindowOverride !== undefined ? patch.contextWindowOverride : existing.contextWindowOverride,
+        patch.reasoningEffort ?? existing.reasoningEffort,
         (patch.allowMemoryToCloud ?? existing.allowMemoryToCloud) ? 1 : 0,
         (patch.allowKnowledgeToCloud ?? existing.allowKnowledgeToCloud) ? 1 : 0,
         patch.summary !== undefined ? patch.summary : existing.summary,

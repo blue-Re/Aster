@@ -1,3 +1,5 @@
+import type { ReasoningEffort } from '@agent-harness/contracts';
+
 export type ToolCallPayload = {
   id: string;
   type: 'function';
@@ -34,6 +36,8 @@ export type ProviderRequest = {
   tools?: ProviderTool[];
   temperature?: number;
   maxTokens?: number;
+  /** OpenAI-compatible reasoning_effort；undefined 时不发送该字段 */
+  reasoningEffort?: ReasoningEffort;
 };
 
 export type ProviderUsage = {

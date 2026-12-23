@@ -369,6 +369,13 @@ const MIGRATIONS: Migration[] = [
         AND tool_names NOT LIKE '%load_skill%';
     `,
   },
+  {
+    version: 10,
+    name: 'conversation-reasoning-effort',
+    sql: `
+      ALTER TABLE conversations ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT 'auto';
+    `,
+  },
 ];
 
 function nowIso(): string {

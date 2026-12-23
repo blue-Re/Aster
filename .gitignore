@@ -13,8 +13,11 @@ apps/desktop/release/
 *.db-shm
 *.db-wal
 .data/
+output/
 
 __pycache__/
 *.py[cod]
 
 *.egg-info/
+
+

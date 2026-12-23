@@ -1,16 +1,19 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type Ref,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, rerunMessage, streamMessage } from '../../api';
 import { Icon } from '../../components/icons';
 import { Markdown } from '../../components/markdown';
+import { ModelPicker } from '../../components/model-picker';
 import { Select } from '../../components/select';
 import { FilesPanel, WorkspaceModal } from '../../components/workspace-panels';
 import {
@@ -20,6 +23,7 @@ import {
   slashQueryOf,
 } from '../../lib/commands';
 import { useI18n, pickText } from '../../lib/i18n';
+import { modelLocationLabel } from '../../lib/models';
 import { TASK_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from '../../lib/templates';
 import { formatTokenUnit, formatTokenWithUnit } from '../../lib/tokens';
 import { useAppData } from '../../state/app';
@@ -33,6 +37,7 @@ import type {
   KnowledgeSource,
   MemoryEventItem,
   Message,
+  ReasoningEffort,
   Run,
   RunStep,
   StreamEvent,
@@ -121,6 +126,91 @@ function formatValue(value: unknown): string {
 
 function formatTokens(value: number): string {
   return formatTokenUnit(value);
+}
+
+function formatContextPercentage(value: number, hasUsage = false): string {
+  if (!Number.isFinite(value) || value <= 0) return hasUsage ? '<1%' : '0%';
+  if (value < 1) return '<1%';
+  return `${Math.round(value)}%`;
+}
+
+const MAX_CONTEXT_WINDOW = 2_000_000;
+
+const CONTEXT_PRESETS: Array<{ value: number | null; label: string; hint?: string }> = [
+  { value: null, label: '模型默认' },
+  { value: 32_768, label: '32K' },
+  { value: 131_072, label: '128K' },
+  { value: 262_144, label: '256K' },
+  { value: 1_000_000, label: '1M', hint: '长上下文' },
+];
+
+const REASONING_OPTIONS: Array<{ value: ReasoningEffort; label: string; hint: string }> = [
+  { value: 'auto', label: '推理 · 自动', hint: '模型默认' },
+  { value: 'none', label: '推理 · 关闭', hint: '不启用' },
+  { value: 'low', label: '推理 · 低', hint: '更快' },
+  { value: 'medium', label: '推理 · 中', hint: '平衡' },
+  { value: 'high', label: '推理 · 高', hint: '更深' },
+];
+
+const REASONING_LABELS: Record<ReasoningEffort, string> = {
+  auto: '自动',
+  none: '关闭',
+  low: '低',
+  medium: '中',
+  high: '高',
+};
+
+type FixedPopoverPosition = { left: number; bottom: number; width: number; maxHeight: number };
+
+/** 在 textarea 镜像节点里测量指定字符位置，用来把 @ 弹窗锚定到 @ 字符附近。 */
+function textareaCaretCoordinates(
+  textarea: HTMLTextAreaElement,
+  position: number,
+): { x: number; y: number } {
+  const style = window.getComputedStyle(textarea);
+  const mirror = document.createElement('div');
+  const properties = [
+    'boxSizing',
+    'width',
+    'borderTopWidth',
+    'borderRightWidth',
+    'borderBottomWidth',
+    'borderLeftWidth',
+    'paddingTop',
+    'paddingRight',
+    'paddingBottom',
+    'paddingLeft',
+    'fontStyle',
+    'fontVariant',
+    'fontWeight',
+    'fontStretch',
+    'fontSize',
+    'lineHeight',
+    'fontFamily',
+    'letterSpacing',
+    'textTransform',
+    'textIndent',
+    'wordBreak',
+    'overflowWrap',
+  ] as const;
+  mirror.style.position = 'absolute';
+  mirror.style.visibility = 'hidden';
+  mirror.style.pointerEvents = 'none';
+  mirror.style.left = '-9999px';
+  mirror.style.top = '0';
+  mirror.style.whiteSpace = 'pre-wrap';
+  for (const property of properties) {
+    mirror.style[property] = style[property];
+  }
+  mirror.textContent = textarea.value.slice(0, Math.max(0, Math.min(position, textarea.value.length)));
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.appendChild(marker);
+  document.body.appendChild(mirror);
+  const x = marker.offsetLeft + Number.parseFloat(style.borderLeftWidth || '0');
+  const y = marker.offsetTop + Number.parseFloat(style.borderTopWidth || '0');
+  mirror.remove();
+  return { x, y };
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -311,49 +401,72 @@ function buildTurns(detail: ConversationDetail | null): PersistedTurn[] {
   return turns;
 }
 
-function ContextRing({ plan, onClick }: { plan?: ContextPlan; onClick?: () => void }) {
+function ContextRing({
+  plan,
+  windowTokens,
+  overrideActive,
+  open,
+  onClick,
+  buttonRef,
+}: {
+  plan?: ContextPlan;
+  windowTokens: number;
+  overrideActive: boolean;
+  open?: boolean;
+  onClick?: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
   const [hovered, setHovered] = useState(false);
   const radius = 8;
   const circumference = 2 * Math.PI * radius;
-  const percentage = plan ? Math.max(0, Math.min(100, plan.percentage)) : 0;
+  const planMatchesWindow = Boolean(plan && Math.abs(plan.windowTokens - windowTokens) < 1);
+  const percentage = plan && planMatchesWindow ? Math.max(0, Math.min(100, plan.percentage)) : 0;
+  const label = windowTokens > 0 ? `上下文 ${formatTokenUnit(windowTokens)}` : '上下文';
+  const ariaLabel =
+    windowTokens > 0
+      ? plan && planMatchesWindow
+        ? `上下文窗口 ${formatTokenWithUnit(windowTokens)}，已用 ${formatTokenWithUnit(
+            plan.totalTokens,
+          )}，占 ${formatContextPercentage(plan.percentage, plan.totalTokens > 0)}`
+        : `上下文窗口 ${formatTokenWithUnit(windowTokens)}，点击设置`
+      : '上下文设置';
   return (
     <button
+      ref={buttonRef}
       type="button"
-      className="context-ring"
+      className={`context-ring ${open ? 'is-open' : ''} ${overrideActive ? 'is-overridden' : ''}`}
       onClick={onClick}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)}
       onBlur={() => setHovered(false)}
-      aria-label={
-        plan
-          ? `上下文：已用 ${formatTokenWithUnit(plan.totalTokens)}，共 ${formatTokenWithUnit(
-              plan.inputBudget,
-            )}，占 ${Math.round(plan.percentage)}%`
-          : '上下文：暂无数据'
-      }
+      aria-label={ariaLabel}
+      aria-haspopup="dialog"
+      aria-expanded={Boolean(open)}
     >
-      {hovered && (
+      {hovered && !open && (
         <span className="context-tooltip" role="tooltip">
-          {plan ? (
+          {windowTokens > 0 ? (
             <>
-              <strong>
-                已用 {formatTokenWithUnit(plan.totalTokens)} · 共 {formatTokenWithUnit(plan.inputBudget)} ·{' '}
-                {Math.round(plan.percentage)}%
-              </strong>
-              <span>
-                模型窗口 {formatTokenWithUnit(plan.windowTokens)} · 输出预留{' '}
-                {formatTokenWithUnit(plan.outputReserve)}
-              </span>
+              <strong>窗口 {formatTokenWithUnit(windowTokens)}</strong>
+              {plan && planMatchesWindow ? (
+                <span>
+                  已用 {formatTokenWithUnit(plan.totalTokens)} · 占 {formatContextPercentage(plan.percentage, plan.totalTokens > 0)} · 输出预留{' '}
+                  {formatTokenWithUnit(plan.outputReserve)}
+                </span>
+              ) : (
+                <span>{overrideActive ? '已覆盖当前对话，发送后按新窗口计算' : '发送消息后显示实际用量'}</span>
+              )}
+              {overrideActive && <span>当前对话已自定义窗口</span>}
             </>
           ) : (
-            <strong>发送一条消息后显示已用 / 总上下文</strong>
+            <strong>选择上下文窗口</strong>
           )}
         </span>
       )}
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
         <circle className="ring-bg" cx="10" cy="10" r={radius} />
-        {plan && (
+        {(plan && planMatchesWindow) || overrideActive ? (
           <circle
             className="ring-fill"
             cx="10"
@@ -363,11 +476,10 @@ function ContextRing({ plan, onClick }: { plan?: ContextPlan; onClick?: () => vo
             strokeDashoffset={circumference * (1 - percentage / 100)}
             transform="rotate(-90 10 10)"
           />
-        )}
+        ) : null}
       </svg>
-      <span className="context-ring-label">
-        {plan ? `上下文 ${Math.round(plan.percentage)}%` : '上下文'}
-      </span>
+      <span className="context-ring-label">{label}</span>
+      <Icon name="chevron" size={11} className="context-ring-chevron" />
     </button>
   );
 }
@@ -1116,6 +1228,8 @@ export function ChatPage() {
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState('');
   const [draftModelId, setDraftModelId] = useState('');
+  const [draftContextWindow, setDraftContextWindow] = useState<number | null>(null);
+  const [draftReasoningEffort, setDraftReasoningEffort] = useState<ReasoningEffort>('auto');
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState('');
   const [editingTurnKey, setEditingTurnKey] = useState('');
@@ -1128,9 +1242,12 @@ export function ChatPage() {
   const [draftPermissionMode, setDraftPermissionMode] = useState<'readonly' | 'ask' | 'auto'>('ask');
   const [planMode, setPlanMode] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [contextPosition, setContextPosition] = useState<FixedPopoverPosition | null>(null);
   const [compacting, setCompacting] = useState(false);
   const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mentionPosition, setMentionPosition] = useState<FixedPopoverPosition | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [windowInput, setWindowInput] = useState('');
   const [commands, setCommands] = useState<CommandInfo[]>([]);
@@ -1141,6 +1258,10 @@ export function ChatPage() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<HTMLFormElement>(null);
+  const contextTriggerRef = useRef<HTMLButtonElement>(null);
+  const contextPopoverRef = useRef<HTMLDivElement>(null);
+  const mentionPopoverRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | undefined>(activeId);
   const stickRef = useRef(true);
@@ -1176,6 +1297,11 @@ export function ChatPage() {
   const currentWorkspaceId = conversation?.workspaceId ?? draftWorkspaceId ?? '';
   const currentWorkspace = workspaces.find((item) => item.id === currentWorkspaceId) ?? null;
   const permissionMode = conversation?.permissionMode ?? draftPermissionMode;
+  const reasoningEffort = conversation?.reasoningEffort ?? draftReasoningEffort;
+  const reasoningSupported = Boolean(selectedModel?.capabilities?.includes('reasoning'));
+  const displayedReasoningEffort = reasoningSupported ? reasoningEffort : 'auto';
+  const contextWindowOverride = conversation ? conversation.contextWindowOverride : draftContextWindow;
+  const contextWindowTokens = contextWindowOverride ?? selectedModel?.contextWindow ?? 0;
 
   const turns = useMemo(() => buildTurns(detail), [detail]);
 
@@ -1220,10 +1346,10 @@ export function ChatPage() {
     if (conversation) {
       setWindowInput(String(conversation.contextWindowOverride ?? selectedModel?.contextWindow ?? ''));
     } else {
-      setWindowInput('');
+      setWindowInput(String(draftContextWindow ?? selectedModel?.contextWindow ?? ''));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversation?.id, conversation?.contextWindowOverride, selectedModelId]);
+  }, [conversation?.id, conversation?.contextWindowOverride, selectedModelId, draftContextWindow]);
 
   useEffect(() => {
     if (!currentWorkspaceId) {
@@ -1249,6 +1375,7 @@ export function ChatPage() {
   useEffect(() => {
     activeIdRef.current = activeId;
     setError('');
+    setNotice('');
     setEditingTitle(false);
     setEditingTurnKey('');
     setEditText('');
@@ -1300,8 +1427,10 @@ export function ChatPage() {
 
   const handleInput = (value: string) => {
     setInput(value);
+    setContextOpen(false);
     setSlashClosedFor(null);
     setSlashIndex(0);
+    setMentionIndex(0);
     const atIndex = value.lastIndexOf('@');
     if (atIndex !== -1 && (atIndex === 0 || /\s/.test(value[atIndex - 1]))) {
       const tail = value.slice(atIndex + 1);
@@ -1328,7 +1457,7 @@ export function ChatPage() {
     const kbs = knowledgeBases
       .filter((item) => item.name.toLowerCase().includes(keyword))
       .slice(0, 5)
-      .map((item) => ({ key: `kb:${item.id}`, label: `知识库 · ${item.name}`, insert: `@kb:${item.id} `, hint: '知识库' }));
+      .map((item) => ({ key: `kb:${item.id}`, label: item.name, insert: `@kb:${item.id} `, hint: '知识库' }));
     const convs = conversations
       .filter((item) => item.id !== activeId && item.title.toLowerCase().includes(keyword))
       .slice(0, 4)
@@ -1339,6 +1468,115 @@ export function ChatPage() {
         : [];
     return [...files, ...kbs, ...memoryHints, ...convs];
   }, [mention, workspaceFiles, knowledgeBases, conversations, activeId]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mention?.start, mention?.query]);
+
+  // @ 弹窗锚定到输入框里的 @ 字符，并悬浮在整块输入区上方，避免遮住输入区或偏离触发位置。
+  const updateMentionPosition = useCallback(() => {
+    if (!mention || !inputRef.current || !composerRef.current) return;
+    const input = inputRef.current;
+    const composerRect = composerRef.current.getBoundingClientRect();
+    const inputRect = input.getBoundingClientRect();
+    const caret = textareaCaretCoordinates(input, mention.start);
+    const width = Math.min(460, Math.max(280, window.innerWidth - 24));
+    const anchorX = inputRect.left + caret.x;
+    const left = Math.min(Math.max(anchorX - 12, 12), window.innerWidth - width - 12);
+    const bottom = Math.max(12, window.innerHeight - composerRect.top + 10);
+    const maxHeight = Math.max(140, Math.min(320, composerRect.top - 22));
+    setMentionPosition({ left, bottom, width, maxHeight });
+  }, [mention]);
+
+  useLayoutEffect(() => {
+    if (!mention) {
+      setMentionPosition(null);
+      return;
+    }
+    updateMentionPosition();
+  }, [mention, input, updateMentionPosition]);
+
+  useEffect(() => {
+    if (!mention) return;
+    const onReflow = (event: Event) => {
+      const target = event.target;
+      if (
+        event.type === 'scroll' &&
+        target instanceof Element &&
+        target.closest('.mention-anchored, .context-popover-fixed, .model-popover, .select-menu')
+      ) {
+        return;
+      }
+      updateMentionPosition();
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (mentionPopoverRef.current?.contains(target) || inputRef.current?.contains(target)) return;
+      setMention(null);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('resize', onReflow);
+    window.addEventListener('scroll', onReflow, true);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('resize', onReflow);
+      window.removeEventListener('scroll', onReflow, true);
+    };
+  }, [mention, updateMentionPosition]);
+
+  // 上下文设置浮层跟随输入区；窗口较小时在浮层内部滚动。
+  const updateContextPosition = useCallback(() => {
+    if (!contextTriggerRef.current || !composerRef.current) return;
+    const triggerRect = contextTriggerRef.current.getBoundingClientRect();
+    const composerRect = composerRef.current.getBoundingClientRect();
+    const width = Math.min(380, window.innerWidth - 24);
+    const centered = triggerRect.left + triggerRect.width / 2 - width / 2;
+    const left = Math.min(Math.max(centered, 12), window.innerWidth - width - 12);
+    const bottom = Math.max(12, window.innerHeight - composerRect.top + 10);
+    const maxHeight = Math.max(240, Math.min(640, composerRect.top - 22));
+    setContextPosition({ left, bottom, width, maxHeight });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!contextOpen) {
+      setContextPosition(null);
+      return;
+    }
+    updateContextPosition();
+  }, [contextOpen, contextWindowTokens, updateContextPosition]);
+
+  useEffect(() => {
+    if (!contextOpen) return;
+    const onReflow = (event: Event) => {
+      const target = event.target;
+      if (
+        event.type === 'scroll' &&
+        target instanceof Element &&
+        target.closest('.mention-anchored, .context-popover-fixed, .model-popover, .select-menu')
+      ) {
+        return;
+      }
+      updateContextPosition();
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (contextPopoverRef.current?.contains(target) || contextTriggerRef.current?.contains(target)) return;
+      setContextOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setContextOpen(false);
+    };
+    window.addEventListener('resize', onReflow);
+    window.addEventListener('scroll', onReflow, true);
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', onReflow);
+      window.removeEventListener('scroll', onReflow, true);
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [contextOpen, updateContextPosition]);
 
   const insertMention = (insert: string) => {
     if (!mention) return;
@@ -1547,7 +1785,6 @@ export function ChatPage() {
   };
 
   const saveContextWindow = async (explicit?: number | null) => {
-    if (!conversation) return;
     let next: number | null;
     if (explicit !== undefined) {
       next = explicit;
@@ -1555,18 +1792,40 @@ export function ChatPage() {
       const raw = windowInput.trim();
       next = raw ? Number(raw) : null;
     }
-    if (next !== null && (!Number.isFinite(next) || next < 1024)) {
-      setError('上下文窗口至少 1024 tokens');
+    if (
+      next !== null &&
+      (!Number.isInteger(next) || next < 1024 || next > MAX_CONTEXT_WINDOW)
+    ) {
+      setError('上下文窗口需为 1,024 至 2,000,000 之间的整数 tokens');
       return;
     }
+    if (!conversation) {
+      setDraftContextWindow(next);
+      setWindowInput(String(next ?? selectedModel?.contextWindow ?? ''));
+      setNotice(
+        next === null
+          ? '新对话将跟随模型的默认上下文窗口'
+          : `新对话将使用 ${formatTokenWithUnit(next)} 上下文窗口`,
+      );
+      return;
+    }
+    const previous = conversation.contextWindowOverride;
     setDetail((prev) =>
       prev ? { ...prev, conversation: { ...prev.conversation, contextWindowOverride: next } } : prev,
     );
-    if (next === null) setWindowInput(String(selectedModel?.contextWindow ?? ''));
+    setWindowInput(String(next ?? selectedModel?.contextWindow ?? ''));
     try {
       await api.updateConversation(conversation.id, { contextWindowOverride: next });
-      setNotice(next === null ? '已恢复模型默认上下文窗口' : `上下文窗口已覆盖为 ${next} tokens`);
+      setNotice(
+        next === null
+          ? '已恢复模型默认上下文窗口'
+          : `当前对话上下文窗口已设为 ${formatTokenUnit(next)}（${next.toLocaleString()} tokens）`,
+      );
     } catch (reason: any) {
+      setDetail((prev) =>
+        prev ? { ...prev, conversation: { ...prev.conversation, contextWindowOverride: previous } } : prev,
+      );
+      setWindowInput(String(previous ?? selectedModel?.contextWindow ?? ''));
       setError(reason?.message ?? '保存上下文窗口失败');
     }
   };
@@ -1609,10 +1868,33 @@ export function ChatPage() {
     inputRef.current?.focus();
   };
 
+  const changeReasoningEffort = async (next: ReasoningEffort) => {
+    if (!conversation) {
+      setDraftReasoningEffort(next);
+      setNotice(`新对话推理强度将使用「${REASONING_LABELS[next]}」`);
+      return;
+    }
+    const previous = conversation.reasoningEffort;
+    setDetail((prev) =>
+      prev ? { ...prev, conversation: { ...prev.conversation, reasoningEffort: next } } : prev,
+    );
+    try {
+      await api.updateConversation(conversation.id, { reasoningEffort: next });
+      setNotice(`当前对话推理强度已设为「${REASONING_LABELS[next]}」`);
+    } catch (reason: any) {
+      setDetail((prev) =>
+        prev ? { ...prev, conversation: { ...prev.conversation, reasoningEffort: previous } } : prev,
+      );
+      setError(reason?.message ?? '切换推理强度失败');
+    }
+  };
+
   const changeModel = async (modelId: string) => {
     if (!modelId) return;
+    const target = models.find((item) => item.id === modelId);
     if (!conversation) {
       setDraftModelId(modelId);
+      if (target) setNotice(`新对话将使用${modelLocationLabel(target)}模型：${target.name}`);
       return;
     }
     const previous = conversation.modelId;
@@ -1622,6 +1904,7 @@ export function ChatPage() {
     try {
       await api.updateConversation(conversation.id, { modelId });
       void refreshConversations();
+      if (target) setNotice(`已切换到${modelLocationLabel(target)}模型：${target.name}`);
     } catch (reason: any) {
       setDetail((prev) =>
         prev ? { ...prev, conversation: { ...prev.conversation, modelId: previous ?? null } } : prev,
@@ -1717,6 +2000,8 @@ export function ChatPage() {
         let created = await api.createConversation(defaultAgent.id, {
           ...(initialModelId ? { modelId: initialModelId } : {}),
           ...(currentWorkspace ? { workspaceId: currentWorkspace.id } : {}),
+          ...(draftContextWindow !== null ? { contextWindowOverride: draftContextWindow } : {}),
+          ...(draftReasoningEffort !== 'auto' ? { reasoningEffort: draftReasoningEffort } : {}),
         });
         if (draftPermissionMode !== 'ask') {
           try {
@@ -1728,6 +2013,8 @@ export function ChatPage() {
         conversationId = created.id;
         activeIdRef.current = conversationId;
         setDetail({ conversation: created, messages: [], runs: [] });
+        setDraftContextWindow(null);
+        setDraftReasoningEffort('auto');
         await refreshConversations();
         navigate(`/chat/${conversationId}`);
       } catch (reason: any) {
@@ -1951,6 +2238,29 @@ export function ChatPage() {
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mention && mentionCandidates.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setMentionIndex((index) => (index + 1) % mentionCandidates.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setMentionIndex((index) => (index - 1 + mentionCandidates.length) % mentionCandidates.length);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMention(null);
+        return;
+      }
+      if ((event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) || event.key === 'Tab') {
+        event.preventDefault();
+        const candidate = mentionCandidates[Math.min(mentionIndex, mentionCandidates.length - 1)];
+        if (candidate) insertMention(candidate.insert);
+        return;
+      }
+    }
     if (slashCandidates.length > 0) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -2187,68 +2497,202 @@ export function ChatPage() {
           </div>
         )}
         {mention && mentionCandidates.length > 0 && (
-          <div className="mention-popover">
-            {mentionCandidates.map((candidate) => (
-              <button
-                key={candidate.key}
-                className="mention-item"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  insertMention(candidate.insert);
-                }}
-              >
-                <span className="mention-label">{candidate.label}</span>
-                <span className="mention-hint">{candidate.hint}</span>
-              </button>
-            ))}
+          <div
+            ref={mentionPopoverRef}
+            className="mention-popover mention-anchored"
+            role="listbox"
+            aria-label="引用内容"
+            style={
+              mentionPosition
+                ? {
+                    left: mentionPosition.left,
+                    bottom: mentionPosition.bottom,
+                    width: mentionPosition.width,
+                    maxHeight: mentionPosition.maxHeight,
+                  }
+                : { visibility: 'hidden' }
+            }
+          >
+            <div className="mention-popover-head">
+              <strong>引用到对话</strong>
+              <span>↑↓ 选择 · Enter 插入 · Esc 关闭</span>
+            </div>
+            <div className="mention-list">
+              {mentionCandidates.map((candidate, index) => (
+                <button
+                  key={candidate.key}
+                  type="button"
+                  role="option"
+                  aria-selected={index === mentionIndex}
+                  className={`mention-item ${index === mentionIndex ? 'active' : ''}`}
+                  onMouseEnter={() => setMentionIndex(index)}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    insertMention(candidate.insert);
+                  }}
+                >
+                  <span className="mention-label">{candidate.label}</span>
+                  <span className={`mention-hint mention-kind-${candidate.hint === '文件' ? 'file' : candidate.hint === '知识库' ? 'kb' : candidate.hint === '会话' ? 'conv' : 'memory'}`}>
+                    {candidate.hint}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {contextOpen && (
-          <div className="context-popover">
+          <div
+            ref={contextPopoverRef}
+            className="context-popover context-popover-fixed"
+            role="dialog"
+            aria-label="上下文窗口设置"
+            style={
+              contextPosition
+                ? {
+                    left: contextPosition.left,
+                    bottom: contextPosition.bottom,
+                    width: contextPosition.width,
+                    maxHeight: contextPosition.maxHeight,
+                  }
+                : { visibility: 'hidden' }
+            }
+          >
             <div className="context-popover-head">
-              <strong>上下文详情</strong>
-              <button className="icon-btn" onClick={() => setContextOpen(false)} title="关闭">
+              <div>
+                <strong>上下文窗口</strong>
+                <span>设置会保存到当前对话</span>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setContextOpen(false)}
+                title="关闭"
+                aria-label="关闭上下文设置"
+              >
                 <Icon name="close" size={12} />
               </button>
             </div>
+
+            <div className="context-window-summary">
+              <div>
+                <span>当前窗口</span>
+                <strong>{contextWindowTokens > 0 ? formatTokenWithUnit(contextWindowTokens) : '未配置模型'}</strong>
+              </div>
+              <span className={`context-window-status ${contextWindowOverride !== null ? 'overridden' : ''}`}>
+                {contextWindowOverride !== null
+                  ? '已自定义'
+                  : `跟随模型${selectedModel ? ` · ${formatTokenUnit(selectedModel.contextWindow)}` : ''}`}
+              </span>
+            </div>
+
+            <div className="context-preset-grid" role="group" aria-label="快速选择上下文窗口">
+              {CONTEXT_PRESETS.map((preset) => {
+                const active =
+                  (preset.value === null && contextWindowOverride === null) ||
+                  (preset.value !== null && contextWindowOverride === preset.value);
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`context-preset ${active ? 'active' : ''} ${
+                      preset.value === 1_000_000 ? 'featured' : ''
+                    }`}
+                    onClick={() => void saveContextWindow(preset.value)}
+                    aria-pressed={active}
+                  >
+                    <strong>{preset.label}</strong>
+                    {preset.hint && <span>{preset.hint}</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            {contextWindowOverride !== null &&
+              selectedModel &&
+              contextWindowOverride > selectedModel.contextWindow && (
+                <div className="context-window-warning">
+                  高于模型标称窗口 {formatTokenUnit(selectedModel.contextWindow)}。Harness
+                  会按当前值管理上下文预算，实际可用长度仍取决于模型服务。
+                </div>
+              )}
+
+            <div className="context-window-row">
+              <span>自定义窗口（tokens）</span>
+              <div className="context-window-input">
+                <input
+                  type="number"
+                  min={1024}
+                  max={MAX_CONTEXT_WINDOW}
+                  step={1024}
+                  value={windowInput}
+                  onChange={(event) => setWindowInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      void saveContextWindow();
+                    }
+                  }}
+                  placeholder={String(selectedModel?.contextWindow ?? '')}
+                  aria-label="上下文窗口覆盖"
+                />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void saveContextWindow()}>
+                  应用
+                </button>
+                {contextWindowOverride !== null && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void saveContextWindow(null)}>
+                    还原
+                  </button>
+                )}
+              </div>
+            </div>
+
             {latestPlan ? (
-              <>
-                <div className="context-popover-total">
-                  {formatTokens(latestPlan.totalTokens)} / {formatTokens(latestPlan.inputBudget)} tokens ·{' '}
-                  {Math.round(latestPlan.percentage)}%
+              latestPlan.windowTokens === contextWindowTokens ? (
+                <>
+                  <div className="context-popover-total">
+                    上次运行：{formatTokens(latestPlan.totalTokens)} / {formatTokens(latestPlan.inputBudget)} tokens
+                    · {formatContextPercentage(latestPlan.percentage, latestPlan.totalTokens > 0)}
+                  </div>
+                  <div className="context-breakdown">
+                    <div>
+                      <span>系统提示</span>
+                      <strong>{formatTokens(latestPlan.systemTokens)}</strong>
+                    </div>
+                    <div>
+                      <span>记忆</span>
+                      <strong>{formatTokens(latestPlan.memoryTokens)}</strong>
+                    </div>
+                    <div>
+                      <span>知识库</span>
+                      <strong>{formatTokens(latestPlan.knowledgeTokens)}</strong>
+                    </div>
+                    <div>
+                      <span>工具定义</span>
+                      <strong>{formatTokens(latestPlan.toolTokens)}</strong>
+                    </div>
+                    <div>
+                      <span>历史消息</span>
+                      <strong>{formatTokens(latestPlan.historyTokens)}</strong>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="context-stale-note">
+                  上次运行使用 {formatTokenUnit(latestPlan.windowTokens)} 窗口；发送下一条消息后将按{' '}
+                  {formatTokenUnit(contextWindowTokens)} 重新计算上下文。
                 </div>
-                <div className="context-breakdown">
-                  <div>
-                    <span>系统提示</span>
-                    <strong>{formatTokens(latestPlan.systemTokens)}</strong>
-                  </div>
-                  <div>
-                    <span>记忆</span>
-                    <strong>{formatTokens(latestPlan.memoryTokens)}</strong>
-                  </div>
-                  <div>
-                    <span>知识库</span>
-                    <strong>{formatTokens(latestPlan.knowledgeTokens)}</strong>
-                  </div>
-                  <div>
-                    <span>工具定义</span>
-                    <strong>{formatTokens(latestPlan.toolTokens)}</strong>
-                  </div>
-                  <div>
-                    <span>历史消息</span>
-                    <strong>{formatTokens(latestPlan.historyTokens)}</strong>
-                  </div>
-                </div>
-              </>
+              )
             ) : (
               <div className="empty-state compact">发送一条消息后显示上下文构成</div>
             )}
+
             {conversation?.summary && (
               <div className="context-summary">
                 <span>当前历史摘要</span>
                 <p>{conversation.summary}</p>
               </div>
             )}
+
             {conversation && (
               <>
                 <div className="context-option-row">
@@ -2289,27 +2733,6 @@ export function ChatPage() {
                   >
                     {conversation.allowKnowledgeToCloud ? '允许' : '禁止'}
                   </button>
-                </div>
-                <div className="context-window-row">
-                  <span>上下文窗口覆盖（tokens）</span>
-                  <div className="context-window-input">
-                    <input
-                      type="number"
-                      min={1024}
-                      value={windowInput}
-                      onChange={(event) => setWindowInput(event.target.value)}
-                      placeholder={String(selectedModel?.contextWindow ?? '')}
-                      aria-label="上下文窗口覆盖"
-                    />
-                    <button className="btn btn-ghost btn-sm" onClick={() => void saveContextWindow()}>
-                      保存
-                    </button>
-                    {conversation.contextWindowOverride !== null && (
-                      <button className="btn btn-ghost btn-sm" onClick={() => void saveContextWindow(null)}>
-                        恢复默认
-                      </button>
-                    )}
-                  </div>
                 </div>
                 <details className="context-kb">
                   <summary>
@@ -2353,7 +2776,7 @@ export function ChatPage() {
             )}
           </div>
         )}
-        <form className="composer" onSubmit={send}>
+        <form className="composer" ref={composerRef} onSubmit={send}>
           <textarea
             id="composer-input"
             ref={inputRef}
@@ -2366,17 +2789,33 @@ export function ChatPage() {
           />
           <div className="composer-bar">
             <div className="composer-tools">
-              <Select
+              <ModelPicker
+                models={models}
                 value={selectedModelId}
-                options={
-                  models.length > 0
-                    ? models.map((model) => ({ value: model.id, label: model.name }))
-                    : [{ value: '', label: '未配置模型' }]
-                }
                 onChange={(value) => void changeModel(value)}
-                ariaLabel="选择模型"
-                title={selectedModel?.baseUrl ?? '选择模型'}
-                leading={<Icon name="model" size={14} />}
+                disabled={running}
+                onOpenChange={(open) => {
+                  if (!open) return;
+                  setContextOpen(false);
+                  setMention(null);
+                }}
+              />
+              <Select
+                value={displayedReasoningEffort}
+                options={
+                  reasoningSupported
+                    ? REASONING_OPTIONS
+                    : [{ value: 'auto', label: '推理 · 不支持', hint: '模型未开启推理能力' }]
+                }
+                onChange={(value) => void changeReasoningEffort(value as ReasoningEffort)}
+                ariaLabel="推理强度"
+                title={
+                  reasoningSupported
+                    ? `推理强度：${REASONING_LABELS[reasoningEffort]} · 通过 reasoning_effort 传给模型`
+                    : '当前模型未标记推理能力，可在 设置 → 模型 中开启'
+                }
+                disabled={running || !reasoningSupported}
+                leading={<Icon name="brain" size={13} />}
               />
               <Select
                 value={permissionMode}
@@ -2388,17 +2827,29 @@ export function ChatPage() {
                 onChange={(value) => void changePermissionMode(value as 'readonly' | 'ask' | 'auto')}
                 ariaLabel="权限模式"
                 title="权限模式：只读 / 每步询问 / 自动"
+                disabled={running}
               />
               <button
                 type="button"
                 className={`plan-toggle ${planMode ? 'active' : ''}`}
                 onClick={() => setPlanMode((value) => !value)}
                 title={t('chat.planHint')}
+                disabled={running}
               >
                 <Icon name="spark" size={12} />
                 {t('chat.plan')}
               </button>
-              <ContextRing plan={latestPlan} onClick={() => setContextOpen((value) => !value)} />
+              <ContextRing
+                plan={latestPlan}
+                windowTokens={contextWindowTokens}
+                overrideActive={contextWindowOverride !== null}
+                open={contextOpen}
+                onClick={() => {
+                  setMention(null);
+                  setContextOpen((value) => !value);
+                }}
+                buttonRef={contextTriggerRef}
+              />
             </div>
             <div className="composer-actions">
               {running ? (

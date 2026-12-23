@@ -1,6 +1,14 @@
-import type { ContextPlan, KnowledgeSource, MemoryEventItem, MemoryKind, StreamEvent, UsageInfo } from '@agent-harness/contracts';
+import type {
+  ContextPlan,
+  KnowledgeSource,
+  MemoryEventItem,
+  MemoryKind,
+  ReasoningEffort,
+  StreamEvent,
+  UsageInfo,
+} from '@agent-harness/contracts';
 
-export type { ContextPlan, KnowledgeSource, MemoryEventItem, MemoryKind, StreamEvent, UsageInfo };
+export type { ContextPlan, KnowledgeSource, MemoryEventItem, MemoryKind, ReasoningEffort, StreamEvent, UsageInfo };
 
 declare global {
   interface Window {
@@ -113,6 +121,7 @@ export type Conversation = {
   memoryMode: 'auto' | 'off';
   knowledgeBaseIds: string[] | null;
   contextWindowOverride: number | null;
+  reasoningEffort: ReasoningEffort;
   allowMemoryToCloud: boolean;
   allowKnowledgeToCloud: boolean;
   createdAt: string;

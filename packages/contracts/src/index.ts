@@ -10,6 +10,10 @@ export type ProviderType = z.infer<typeof providerTypeSchema>;
 export const permissionModeSchema = z.enum(['readonly', 'ask', 'auto']);
 export type PermissionMode = z.infer<typeof permissionModeSchema>;
 
+/** 对话级推理强度：auto 跟随模型默认，其他值透传给 OpenAI-compatible reasoning_effort */
+export const reasoningEffortSchema = z.enum(['auto', 'none', 'low', 'medium', 'high']);
+export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
+
 export const approvalDecisionSchema = z.enum(['allow', 'allow_session', 'allow_workspace', 'allow_global', 'deny']);
 export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
 
@@ -116,6 +120,10 @@ export const createConversationSchema = z.object({
   /** 可选的模型覆盖：不填则跟随 Agent 的默认模型 */
   modelId: z.string().min(1).nullable().optional(),
   workspaceId: z.string().min(1).nullable().optional(),
+  /** 创建时即可指定上下文窗口覆盖（例如 1M），null 表示跟随模型配置 */
+  contextWindowOverride: z.number().int().min(1024).max(2_000_000).nullable().optional(),
+  /** 创建时即可指定推理强度 */
+  reasoningEffort: reasoningEffortSchema.optional(),
 });
 export type CreateConversationInput = z.infer<typeof createConversationSchema>;
 
@@ -135,6 +143,8 @@ export const updateConversationSchema = z.object({
   knowledgeBaseIds: z.array(z.string().min(1)).max(50).nullable().optional(),
   /** 覆盖模型上下文窗口（null 表示使用模型配置） */
   contextWindowOverride: z.number().int().min(1024).max(2_000_000).nullable().optional(),
+  /** 对话级推理强度；auto 表示不传 reasoning_effort，由模型自行决定 */
+  reasoningEffort: reasoningEffortSchema.optional(),
   /** 云端模型是否可读取本地记忆 / 知识库 */
   allowMemoryToCloud: z.boolean().optional(),
   allowKnowledgeToCloud: z.boolean().optional(),

@@ -69,6 +69,28 @@ test('流式：文本增量 + usage + 工具调用跨 chunk 聚合', async () =>
   }
 });
 
+test('reasoning_effort：显式强度透传，auto / 未设置时不发送', async () => {
+  const fake = new FakeModelServer(() => ({ kind: 'reply', text: 'ok' }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    for await (const _event of provider.stream(baseRequest)) {
+      // consume
+    }
+    for await (const _event of provider.stream({ ...baseRequest, reasoningEffort: 'auto' })) {
+      // consume
+    }
+    for await (const _event of provider.stream({ ...baseRequest, reasoningEffort: 'high' })) {
+      // consume
+    }
+    assert.equal('reasoning_effort' in fake.requests[0].body, false, '默认应省略 reasoning_effort');
+    assert.equal('reasoning_effort' in fake.requests[1].body, false, 'auto 应省略 reasoning_effort');
+    assert.equal(fake.requests[2].body.reasoning_effort, 'high', '显式强度应透传');
+  } finally {
+    await fake.stop();
+  }
+});
+
 test('非流式 JSON 兜底：服务端忽略 stream 参数也能工作', async () => {
   const fake = new FakeModelServer(() => ({ kind: 'json', content: '整段回答', usage: { prompt_tokens: 5, completion_tokens: 3 } }));
   await fake.start();

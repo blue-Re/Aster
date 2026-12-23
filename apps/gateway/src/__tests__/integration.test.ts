@@ -931,3 +931,102 @@ test('记忆 v3 + 上下文：重复清理 / 作用域召回 / 上下文窗口�
   assert.equal(contextEvent.plan.windowTokens, 4096, '应使用会话覆盖的上下文窗口');
   assert.ok(contextEvent.plan.memoryHits >= 1, '应召回 agent 作用域的记忆');
 });
+
+test('对话参数：1M 上下文窗口与推理强度创建、持久化并传入模型请求', async () => {
+  const model = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Fake Reasoning Model',
+      providerType: 'openai_compatible',
+      modelName: 'fake-chat',
+      baseUrl: fake.baseUrl,
+      contextWindow: 32768,
+      maxOutputTokens: 1024,
+      capabilities: ['tools', 'reasoning'],
+    }),
+  });
+  const agent = await api('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify({ name: '推理参数助手', modelId: model.body.id, toolNames: [] }),
+  });
+  const conversation = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({
+      agentId: agent.body.id,
+      contextWindowOverride: 1_000_000,
+      reasoningEffort: 'high',
+    }),
+  });
+  assert.equal(conversation.status, 201);
+  assert.equal(conversation.body.contextWindowOverride, 1_000_000);
+  assert.equal(conversation.body.reasoningEffort, 'high');
+
+  const beforeHigh = fake.requests.length;
+  const events = await collectSse(conversation.body.id, '验证长上下文和推理强度');
+  const contextEvent = events.find((event: any) => event.type === 'context');
+  assert.equal(contextEvent.plan.windowTokens, 1_000_000, 'context plan 应使用 1M 覆盖');
+  const mainHigh = fake.requests
+    .slice(beforeHigh)
+    .map((request) => request.body)
+    .find(
+      (body) =>
+        !JSON.stringify(body.messages).includes('记忆整理器') &&
+        !JSON.stringify(body.messages).includes('对话压缩器'),
+    );
+  assert.ok(mainHigh, '应发出主对话请求');
+  assert.equal(mainHigh.reasoning_effort, 'high', '主请求应携带对话推理强度');
+
+  await api(`/api/conversations/${conversation.body.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reasoningEffort: 'low', contextWindowOverride: 262144 }),
+  });
+  const persisted = await api(`/api/conversations/${conversation.body.id}`);
+  assert.equal(persisted.body.conversation.reasoningEffort, 'low');
+  assert.equal(persisted.body.conversation.contextWindowOverride, 262144);
+
+  const beforeAuto = fake.requests.length;
+  await api(`/api/conversations/${conversation.body.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reasoningEffort: 'auto' }),
+  });
+  const autoEvents = await collectSse(conversation.body.id, '恢复自动推理');
+  assert.equal(
+    autoEvents.find((event: any) => event.type === 'context').plan.windowTokens,
+    262144,
+  );
+  const mainAuto = fake.requests
+    .slice(beforeAuto)
+    .map((request) => request.body)
+    .find(
+      (body) =>
+        !JSON.stringify(body.messages).includes('记忆整理器') &&
+        !JSON.stringify(body.messages).includes('对话压缩器'),
+    );
+  assert.ok(mainAuto);
+  assert.equal('reasoning_effort' in mainAuto, false, 'auto 时不应发送 reasoning_effort');
+
+  await api(`/api/models/${model.body.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ capabilities: ['tools'] }),
+  });
+  await api(`/api/conversations/${conversation.body.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reasoningEffort: 'high' }),
+  });
+  const beforeUnsupported = fake.requests.length;
+  await collectSse(conversation.body.id, '非推理模型应忽略强度');
+  const mainUnsupported = fake.requests
+    .slice(beforeUnsupported)
+    .map((request) => request.body)
+    .find(
+      (body) =>
+        !JSON.stringify(body.messages).includes('记忆整理器') &&
+        !JSON.stringify(body.messages).includes('对话压缩器'),
+    );
+  assert.ok(mainUnsupported);
+  assert.equal(
+    'reasoning_effort' in mainUnsupported,
+    false,
+    '模型未声明 reasoning 能力时不应发送 reasoning_effort',
+  );
+});

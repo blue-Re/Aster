@@ -520,7 +520,7 @@ function ModelsPanel() {
             </label>
             <div className="field-hint span-2">
               密钥优先读取系统钥匙串里保存的 API Key；没有保存时再读环境变量。数据库里只保存环境变量名，不保存明文 Key。
-              模型能力「工具调用」关闭时，这个模型不会收到工具定义。
+              开启「推理」后，对话输入栏可选推理强度并透传 <code>reasoning_effort</code>；关闭「工具调用」时，这个模型不会收到工具定义。
             </div>
 
             {remoteMessage && <div className="field-hint span-2">{remoteMessage}</div>}

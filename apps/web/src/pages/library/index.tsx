@@ -873,8 +873,8 @@ export function LibraryPage() {
       <div className="page-inner">
         <header className="page-header">
           <div>
-            <h1 className="page-title">资料</h1>
-            <p className="page-desc">长期记忆与知识库：Agent 在对话时按相关性召回，随用随取。</p>
+            <h1 className="page-title">知识与记忆</h1>
+            <p className="page-desc">集中管理知识库与长期记忆；Agent 会在对话时按需检索，并在回答中说明引用来源。</p>
           </div>
         </header>
         <div className="tabs" role="tablist">
@@ -884,6 +884,7 @@ export function LibraryPage() {
             aria-selected={tab === 'knowledge'}
             onClick={() => setParams({ tab: 'knowledge' }, { replace: true })}
           >
+            <Icon name="library" size={14} />
             知识库
           </button>
           <button
@@ -892,6 +893,7 @@ export function LibraryPage() {
             aria-selected={tab === 'memory'}
             onClick={() => setParams({ tab: 'memory' }, { replace: true })}
           >
+            <Icon name="brain" size={14} />
             记忆
           </button>
         </div>

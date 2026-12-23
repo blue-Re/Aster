@@ -62,7 +62,7 @@ run_started → context（plan + 可选 compaction） → message_delta* → [to
 - **提炼**（每次成功运行后）：用当前模型做一次 JSON 提炼（最多 3 条 upsert；可输出 archive 归档被取代的旧记忆）；模型不可用/解析失败时回退到规则提炼（只作用于用户输入，key = 类型 + 内容哈希，多条偏好互不覆盖）
 - **写入**：`(scope,key)` upsert；内容相同跳过；手工记忆置信度更高时不覆盖；与现有记忆 token Jaccard ≥ 0.78 视为近重复跳过
 - **召回**：BM25（中文 bigram 分词）+ 新鲜度加成 + `use_count` 加成，top 6，注入块 ≤ 800 tokens；召回后更新 use_count / last_used_at
-- 记忆是用户可管的：增删改查、搜索、归档/恢复都在「资料 → 记忆」完成
+- 记忆是用户可管的：增删改查、搜索、归档/恢复都在侧栏「记忆」入口完成
 
 ## 知识库
 
@@ -70,7 +70,7 @@ run_started → context（plan + 可选 compaction） → message_delta* → [to
 
 ## Provider 层
 
-- `OpenAICompatibleProvider`：fetch 流式 + 手写 SSE 解析（跨 chunk 聚合 tool_calls、usage、`[DONE]`）；服务端忽略 stream 参数时自动按完整 JSON 处理
+- `OpenAICompatibleProvider`：fetch 流式 + 手写 SSE 解析（跨 chunk 聚合 tool_calls、usage、`[DONE]`）；服务端忽略 stream 参数时自动按完整 JSON 处理；对声明 reasoning 能力的模型透传对话级 `reasoning_effort`
 - 重试：仅对可重试错误（连接失败 / 408 / 429 / 5xx）且**尚未输出任何文本**时重试 2 次（500ms / 1500ms 退避）
 - 超时：流式按**空闲超时**（`MODEL_TIMEOUT_MS`，默认 120s，收到数据即重置）；`complete()` 内部调用按总超时（`INTERNAL_MODEL_TIMEOUT_MS`，默认 30s）
 - 取消：外部 AbortSignal 直接透传
