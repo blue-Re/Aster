@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 桌面端体验修复（2026-12-23）
+
+### 修复
+
+- 桌面端窗口无法拖拽：顶部新增 38 / 40px 透明拖拽条（`.window-drag`），侧边栏品牌区、对话标题栏空白处同样可拖拽，交互元素自动 `no-drag`。
+- macOS 红绿灯 / Windows 窗口控制按钮遮挡内容：macOS 预留 38px、Windows 预留 40px 顶部安全区，`trafficLightPosition` 垂直居中，`titleBarOverlay` 高度与配色对齐主题。
+- 自定义 `Select` 在窗口底部被裁切、无法滚动：空间不足时自动向上翻转，`max-height` 按可用空间收缩并在菜单内部滚动。
+- 上下文圆环 hover 浮层新增可读单位：`已用 2,167 tokens（2.1K）· 共 30,464 tokens（30.5K）· 7%`、`模型窗口 32,768 tokens（32K）· 输出预留 2,048 tokens（2K）`；`formatTokenUnit` 同时用于上下文详情 / 运行详情 / 占用条（32768 → 32K、200000 → 200K、1048576 → 1M）。
+
+### 验证
+
+- `pnpm test` 40 / 40；`pnpm build`、`web` lint 通过；桌面端截图确认顶部安全区留白，浏览器实测下拉向上展开与浮层单位展示。
+
 ## v0.5.0 — 2026-12-23（三期：记忆 + 知识库 + 上下文）
 
 ### 新增

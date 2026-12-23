@@ -812,6 +812,27 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 ---
 
+### 2026-12-23 · 桌面端体验修复（v0.5.0 之后，四期开工前）
+
+**窗口与系统标题栏**
+
+- 拖拽：桌面端在 `<html>` 标记 `is-desktop` / `platform-*`；`AppLayout` 顶部渲染透明 `.window-drag` 拖拽条（`-webkit-app-region: drag`），侧边栏品牌区、对话标题栏空白处也可拖拽，按钮 / 输入框等交互元素 `no-drag`
+- 安全区：macOS `--window-chrome: 38px`（sidebar / main-area 顶部内边距），`trafficLightPosition` 调为 `{ x: 16, y: 12 }` 垂直居中；Windows `--window-chrome: 40px`，`titleBarOverlay` 高度 40、颜色对齐主题 `#111214`；`backgroundColor` 同步为 `#111214`
+- web 端不受影响：无 `window.desktopRuntime` 时不加类，拖拽条 `display: none`
+
+**组件与上下文浮层**
+
+- `Select`：打开时 `useLayoutEffect` 测量触发器位置与菜单自然高度，下方放不下且上方空间更大时向上翻转（`.select-root.drop-up .select-menu`）；`max-height` 按视口可用空间动态收缩并保留内部滚动；`resize` / 滚动时重新定位；菜单 `overscroll-behavior: contain`
+- 上下文圆环 hover 浮层新增可读单位：`已用 2,167 tokens（2.1K）· 共 30,464 tokens（30.5K）· 7%` / `模型窗口 32,768 tokens（32K）· 输出预留 2,048 tokens（2K）`
+- 新增 `lib/tokens.ts`：`formatTokenUnit` 同时按十进制 / 二进制口径取更整的一种（32768 → 32K、200000 → 200K、1048576 → 1M）；上下文详情、运行详情、上下文占用条统一复用
+
+**验证**
+
+- `pnpm test` 40 / 40；`pnpm build`、`web` lint 通过
+- 桌面端窗口截图确认顶部 38px 安全区（红绿灯不再遮挡品牌与对话标题）；Electron 内实测权限模式下拉在窗口底部向上展开、三项全部可见；浏览器实测 hover 浮层单位展示
+
+---
+
 ## 附录 A：v0.2 → v0.3 页面改造对照
 
 | v0.2 现在 | v0.3 之后 |
