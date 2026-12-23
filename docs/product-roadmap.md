@@ -523,16 +523,16 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 **目标**：可扩展（MCP / Skills / 子 agent）+ 可验证（trace 回放 / 评测）。
 
-- [ ] **A1** MCP 客户端：stdio / HTTP；配置管理（增删、启用 / 停用、状态）
-- [ ] **A2** MCP 工具自动发现并进入工具列表；复用审批与权限
-- [ ] **A3** MCP 资源读取（list / read resources）
-- [ ] **A4** Skills：扫描 SKILL.md（用户级 / 项目级），按需加载；技能列表与开关
-- [ ] **A5** Slash commands：内置 /new /compact /plan /model /agent /clear；自定义命令
-- [ ] **A6** Rules：AGENTS.md / 项目规则 / 用户规则自动注入
-- [ ] **A7**（P1）子 agent：独立上下文委派、并行、结果回传
-- [ ] **A8**（P1）自动化：定时任务 / 后台 jobs（先做手动触发的 job）
-- [ ] **A9**（P1）评测：golden tasks、trace 回放、回归报告
-- [ ] **A10**（P2）技能 / 插件导入导出；插件市场（看生态再定）
+- [x] **A1** MCP 客户端：stdio / HTTP；配置管理（增删、启用 / 停用、状态）
+- [x] **A2** MCP 工具自动发现并进入工具列表；复用审批与权限
+- [x] **A3** MCP 资源读取（list / read resources）
+- [x] **A4** Skills：扫描 SKILL.md（用户级 / 项目级），按需加载；技能列表与开关
+- [x] **A5** Slash commands：内置 /new /compact /plan /model /agent /clear；自定义命令
+- [x] **A6** Rules：AGENTS.md / 项目规则 / 用户规则自动注入
+- [x] **A7**（P1）子 agent：独立上下文委派、并行、结果回传
+- [x] **A8**（P1）自动化：定时任务 / 后台 jobs（先做手动触发的 job）
+- [x] **A9**（P1）评测：golden tasks、trace 回放、回归报告
+- [ ] **A10**（P2）技能 / 插件导入导出；插件市场（看生态再定，本期未做）
 
 **四期验收标准**
 
@@ -830,6 +830,62 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 - `pnpm test` 40 / 40；`pnpm build`、`web` lint 通过
 - 桌面端窗口截图确认顶部 38px 安全区（红绿灯不再遮挡品牌与对话标题）；Electron 内实测权限模式下拉在窗口底部向上展开、三项全部可见；浏览器实测 hover 浮层单位展示
+
+---
+
+### 2026-12-23 · 四期完成（v0.6.0）
+
+**MCP 客户端（A1–A3）**
+
+- 传输：stdio（子进程 + 按行分隔 JSON-RPC，stderr 尾部进错误信息）与 Streamable HTTP（`Mcp-Session-Id` / `MCP-Protocol-Version`、JSON 或 SSE 响应、服务端 ping 应答、DELETE 结束会话）；协议版本 2025-06-18
+- 配置管理：`mcp_servers` 表 + `GET/POST/PATCH/DELETE /api/mcp-servers`、`POST /api/mcp-servers/test`（未保存配置测试）、`POST /:id/refresh`、启停（停用 → disabled，启用 → 自动重连并刷新缓存）、状态 / 错误 / serverInfo / 工具与资源缓存
+- 工具接入：启用服务端的工具以 `mcp__<server>__<tool>` 自动暴露给模型（不依赖助手 toolNames）；`evaluateMcpToolPolicy` 复用权限：只读拒绝 / 每步询问逐次审批（可本会话 / 工作区 / 全局总是允许）/ 自动放行
+- 资源：`GET /api/mcp-servers/:id/resources`、`POST /api/mcp-servers/:id/resources/read`，扩展页可点开查看资源内容
+
+**Skills（A4）**
+
+- 扫描用户级 `<dataDir>/skills/<name>/SKILL.md`、项目级 `<workspace>/.agent-harness/skills` 与 `<workspace>/.claude/skills`；解析 YAML frontmatter（name / description，支持 `|` / `>` 块）
+- 启停状态存 `settings.skills.disabled`；`GET/POST /api/skills`、`POST /api/skills/:id/toggle`、`DELETE /api/skills/:id`（仅用户级）
+- 系统提示注入启用技能的 `<skills>` 目录（只含名称 / 描述 / id）；新增内置工具 `load_skill` 按需返回 SKILL.md 正文（上限 24k 字符）
+
+**斜杠命令（A5）**
+
+- 内置 `/new` `/compact` `/plan` `/model` `/agent` `/clear`（前端执行）；自定义命令扫描 `<dataDir>/commands/*.md`、`<workspace>/.agent-harness/commands/*.md`，支持 `$ARGUMENTS` 与 `$1…$9`、frontmatter description / argument-hint；`GET/POST /api/commands`、`DELETE /api/commands/:name`
+- 输入框键入 `/` 弹出命令面板（上下键 / Tab / Enter / Esc），`/agent` 通过 `PATCH /api/conversations/:id { agentId }` 切换助手，`/clear` 走 `POST /api/conversations/:id/clear`
+- 顺手修复：`.composer-wrap` 缺 `position: relative`，导致 @ 提及 / 上下文详情 / 斜杠命令弹层相对 `.chat-page` 定位而落在视口上方
+
+**规则（A6）**
+
+- 用户级 `<dataDir>/AGENTS.md`、`<dataDir>/rules/*.md`；项目级 `<workspace>/AGENTS.md`、`<workspace>/.agent-harness/rules/*.md`；单文件 12k 字符 / 总量 24k 字符截断
+- 运行时拼进系统提示 `<rules>` 区块；`settings.rules.enabled` 总开关；`GET /api/rules`、`PUT /api/rules/user`、`PUT /api/rules/settings`
+
+**子 agent（A7）**
+
+- 内置工具 `run_subagent`（1–4 个子任务并行）：每个子任务独立上下文（仅系统提示 + 任务说明）、只读工具白名单（calculator / current_time / list_dir / glob / grep / read_file / read_image / web_search / web_fetch / load_skill）、最多 6 步、禁止递归
+- 子 run 独立写入 `runs`（`conversation_id = NULL`、`parent_run_id = 主 run`）；`GET /api/runs?parentRunId=` 可查；主 run 步骤记录 `type: subagent` 并推 `subagent` SSE 事件；界面渲染子 agent 结果卡片
+
+**自动化（A8）**
+
+- 表：`automations` / `automation_runs`；支持「仅手动 / 固定间隔（1–10080 分钟）/ 每天 HH:MM」；权限仅只读 / 自动（无人值守不走逐次审批）；每次运行新建独立会话（标题「任务名 · 时间」，memoryMode off）
+- 网关调度器每 30 秒检查到期任务（`HARNESS_SCHEDULER=off` 可关闭）；`GET/POST/PATCH/DELETE /api/automations`、`POST /:id/run`、`GET /:id/runs`；设置 → 自动化面板（新建 / 编辑 / 启停 / 立即运行 / 运行记录 / 打开会话）
+
+**评测与回放（A9）**
+
+- 表：`eval_suites` / `eval_cases` / `eval_runs`；断言 `contains` / `not_contains` / `regex` / `tool_used` / `tool_not_used`；用例可指定助手 / 模型 / 工作区；评测会话固定「自动」权限、不写记忆
+- `GET/POST/PATCH/DELETE /api/eval-suites`、`GET/POST /api/eval-suites/:id/cases`、`PATCH/DELETE /api/eval-cases/:id`、`POST /api/eval-suites/:id/run`、`GET /api/eval-runs`、`GET /api/eval-runs/:id`、`GET /api/eval-runs/:id/report?format=markdown|json`
+- 回放：`POST /api/runs/:id/replay`（相同输入在新会话重跑，可选覆盖 agent / model，对比输出与工具调用是否一致）；对话「运行详情」新增「回放」按钮
+- 评测页（侧栏「评测」）：套件 / 用例 / 断言编辑、运行、逐用例结果（断言勾叉 + 输出 + 会话链接）、历史运行与报告导出；CLI：`pnpm eval -- --list` / `pnpm eval -- --suite <id|名称> [--out report.md]`（全通过退出码 0）
+
+**迁移 / 依赖**
+
+- 迁移 v9：`mcp_servers`、`automations`、`automation_runs`、`eval_suites`、`eval_cases`、`eval_runs`、`runs.parent_run_id`；默认助手工具追加 `load_skill` / `run_subagent`（JSON 追加，不覆盖已有工具）
+- 无新增第三方依赖（MCP 客户端为自实现 stdio / Streamable HTTP JSON-RPC）
+
+**验证**
+
+- `pnpm test` 49 / 49（新增 phase4 9 项：MCP stdio 生命周期与资源读取、Streamable HTTP 调用 + 审批 + 只读拒绝、Skills 扫描 / 启停 / load_skill、自定义命令扫描与展开、规则注入与开关、子 agent 隔离并行与只读限制、自动化手动 + 定时触发、评测 / 报告 / 回放、`/agent` 切换与 `/clear`）
+- `pnpm build`、web / gateway lint 通过；浏览器实测扩展（MCP / 技能 / 命令 / 规则）、自动化、评测页，斜杠命令面板与 Tab 补全、`/plan` 切换、上下文详情浮层
+- 版本 0.5.0 → 0.6.0；A10（P2，技能 / 插件导入导出与市场）留待后续
 
 ---
 

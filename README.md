@@ -2,12 +2,19 @@
 
 一个本地优先的桌面 Agent 工作台：流式多轮对话、工具调用循环、上下文预算与自动摘要压缩、记忆提炼与召回、知识库检索，全部运行在一个 Node 进程里，数据落在本机 SQLite。
 
-## 当前能力（v0.5）
+## 当前能力（v0.6）
 
 - **真实的多轮对话**：会话（Conversation）→ 消息（Message）→ 运行（Run）三级模型；模型能看到完整历史，包括此前轮次的工具调用与结果。
 - **流式输出**：网关通过 SSE 逐 token 推送，Web 端流式渲染 Markdown（自有安全渲染器），支持中途停止（取消运行并保存已生成的部分）。
 - **上下文管理**：按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配 token 预算；历史超预算时自动把早期消息压缩成滚动摘要（模型摘要，失败时降级截断）；工具结果过长时裁剪，工具循环中途仍有预算保护（先打桩旧工具结果、再整组丢弃，保持 tool_call 配对完整）。
-- **工具循环**：OpenAI-compatible function calling；参数 JSON Schema 校验、超时、取消传播；内置 calculator / current_time，以及工作区工具：`list_dir` `glob` `grep` `read_file` `write_file` `edit_file` `apply_patch` `read_image` `run_command` `web_search` `web_fetch` `ask_user_question` `todo_write`。
+- **工具循环**：OpenAI-compatible function calling；参数 JSON Schema 校验、超时、取消传播；内置 calculator / current_time，以及工作区工具：`list_dir` `glob` `grep` `read_file` `write_file` `edit_file` `apply_patch` `read_image` `run_command` `web_search` `web_fetch` `ask_user_question` `todo_write` `load_skill` `run_subagent`。
+- **MCP 客户端**：stdio 与 Streamable HTTP 双传输（自实现 JSON-RPC，不引入 SDK）；MCP 服务配置 / 启停 / 状态 / 测试 / 刷新、资源读取；启用服务端的工具以 `mcp__<server>__<tool>` 自动进入模型工具列表，复用只读 / 每步询问 / 自动权限策略。
+- **技能（Skills）**：扫描用户级 `<dataDir>/skills` 与项目级 `.agent-harness/skills`、`.claude/skills` 下的 `SKILL.md`；启停开关；系统提示只列目录，模型调用 `load_skill` 按需加载完整指令。
+- **斜杠命令**：`/new` `/compact` `/plan` `/model` `/agent` `/clear` + 自定义命令（`$ARGUMENTS` / `$1…$9` 模板），输入 `/` 弹出命令面板。
+- **规则**：`AGENTS.md`（用户级 + 项目级）与 `rules/*.md` 自动注入系统提示，可整体开关。
+- **子 agent**：`run_subagent` 并行委派 1–4 个独立上下文子任务（只读工具白名单、禁止递归），子 run 独立落库并回传结论，不污染主会话。
+- **自动化**：手动 / 固定间隔 / 每天定时任务；后台调度器新建独立会话执行并记录；设置 → 自动化。
+- **评测与回放**：金标准用例 + 断言（contains / not_contains / regex / tool_used / tool_not_used）、逐用例报告导出、历史 run 一键回放对比；`pnpm eval -- --suite <套件>` CLI。
 - **工作区**：每个对话可绑定一个本地目录（目录浏览器 + 最近工作区）；文件树 / 过滤 / 预览 / Git 分支与变更；路径边界 + 符号链接检查，越界需审批。
 - **权限与审批**：只读 / 每步询问 / 自动 三种权限模式；macOS `sandbox-exec` 限制命令写入范围；写文件与命令执行前弹出审批卡（允许一次 / 本会话 / 本工作区 / 始终允许 / 拒绝）；危险命令强制确认；审批记录写入 run trace。
 - **改动与回滚**：每次写文件记录 before/after 与 unified diff；文件面板支持 Git 分支 / 变更 / 新建工作树 / 「在文件夹中显示」；变更文件汇总条 + 一键回滚（逐字节恢复）；run trace 可导出 Markdown / JSON。
@@ -22,7 +29,7 @@
 - **上下文管理**：上下文详情浮层（各类 token 占比）、当前摘要查看、手动压缩、窗口覆盖、云端记忆/知识开关、`@kb:` / `@memory:` 引用。
 - **持久化**：Node 内置 `node:sqlite`（WAL），进程内版本化迁移，首次启动自动种子数据；重启不丢。
 - **桌面端**：Electron 打包运行时用 `utilityProcess` 托管内置 gateway（动态端口 + 健康检查 + 日志），preload 注入 API 地址；单实例锁。
-- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question），共 40 个。
+- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question；四期新增 MCP stdio / HTTP、Skills、自定义命令、规则、子 agent、自动化、评测 / 回放），共 49 个。
 
 ## 启动
 
@@ -44,6 +51,7 @@ pnpm dev          # gateway + web + electron 一起启动
 pnpm dev                # 开发：gateway(4000) + web(5173) + electron
 pnpm build              # 构建 contracts/db/gateway(bundle)/web
 pnpm test               # 编译并运行网关全部测试
+pnpm eval -- --list     # 列出评测套件；pnpm eval -- --suite <套件> [--out report.md] 重复执行评测
 pnpm package            # 构建并打包 macOS .app（electron-builder --dir）
 ```
 
@@ -58,7 +66,7 @@ pnpm dev:gateway        # http://127.0.0.1:4000/api/health
 
 ```text
 apps/gateway         Koa 2 网关：Agent 运行时、上下文管理、记忆、检索、SSE API
-apps/web             React 工作台：对话 / 资料（知识库 · 记忆）/ 设置（模型 · 助手 · 工具 · 数据与备份）
+apps/web             React 工作台：对话 / 资料（知识库 · 记忆）/ 评测 / 设置（模型 · 助手 · 工具 · 扩展 · 自动化 · 数据与备份）
 apps/desktop         Electron 主进程与 preload（打包时托管 gateway）
 packages/contracts   前后端共享的 Zod 合约与流式事件类型
 packages/db          node:sqlite 封装、schema 迁移（v1–v3）与种子数据
@@ -78,6 +86,9 @@ docs                 架构说明
 - `GET/POST/DELETE /api/workspaces`、`GET /api/workspaces/:id/tree|file|git`、`GET /api/fs/list` 工作区与文件浏览
 - `POST /api/runs/:id/approvals/:approvalId`、`POST /api/runs/:id/questions/:questionId` 审批 / 回答问题
 - `POST /api/runs/:id/rollback`、`GET /api/runs/:id/export?format=markdown|json` 回滚 / 导出 trace
+- `POST /api/runs/:id/replay` 回放历史 run；`/api/eval-suites`、`/api/eval-cases`、`/api/eval-runs` 评测套件 / 用例 / 运行与报告
+- `/api/mcp-servers`（含 `/test`、`/:id/refresh`、`/:id/resources`、`/:id/resources/read`）、`/api/skills`、`/api/commands`、`/api/rules` 四期扩展
+- `/api/automations`（含 `/:id/run`、`/:id/runs`）自动化任务；`POST /api/conversations/:id/clear` 清空会话历史
 - `POST /api/conversations/:id/compact` 手动压缩上下文
 
 更细的运行时设计见 [docs/architecture.md](docs/architecture.md)。

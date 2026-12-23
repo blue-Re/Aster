@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.6.0 — 2026-12-23（四期：扩展生态 + 可验证）
+
+### 新增
+
+- **MCP 客户端**：stdio（子进程 + 按行 JSON-RPC）与 Streamable HTTP（会话 id、JSON / SSE 响应）双传输；`mcp_servers` 配置管理（增删改、启用 / 停用、状态、错误、连接测试、刷新工具 / 资源缓存）、资源列表与读取；启用服务端的工具自动以 `mcp__<server>__<tool>` 暴露给模型，并复用权限策略（只读拒绝 / 每步询问审批 / 自动放行）。设置 → 扩展 → MCP 服务。
+- **Skills**：扫描用户级 `<dataDir>/skills` 与项目级 `<workspace>/.agent-harness/skills`、`<workspace>/.claude/skills` 下的 `SKILL.md`（frontmatter name / description）；启停开关、用户级技能新建 / 删除；系统提示注入启用技能目录，新增内置工具 `load_skill` 按需加载正文。
+- **斜杠命令**：内置 `/new` `/compact` `/plan` `/model` `/agent` `/clear`；自定义命令（`<dataDir>/commands/*.md`、`<workspace>/.agent-harness/commands/*.md`，`$ARGUMENTS` / `$1…$9` 占位符）；输入 `/` 弹出命令面板，键盘上下选择 / Tab 补全；`PATCH /api/conversations/:id` 支持 `agentId`，`POST /api/conversations/:id/clear` 清空历史。
+- **规则**：用户级（`<dataDir>/AGENTS.md`、`<dataDir>/rules/*.md`）与项目级（`<workspace>/AGENTS.md`、`<workspace>/.agent-harness/rules/*.md`）自动注入系统提示 `<rules>` 区块，可整体开关；扩展页可编辑用户规则。
+- **子 agent**：`run_subagent` 工具（1–4 个子任务并行、独立上下文、只读工具白名单、禁止递归）；子 run 独立入库（`runs.parent_run_id`、`conversation_id = NULL`），`subagent` SSE 事件 + 时间线 + 子 agent 结果卡片。
+- **自动化**：`automations` / `automation_runs` 表；手动触发 / 固定间隔 / 每天 HH:MM；网关调度器每 30 秒检查到期任务，后台新建独立会话执行并保留记录；权限仅只读 / 自动；设置 → 自动化面板（增删改、启停、立即运行、运行记录）。
+- **评测与回放**：`eval_suites` / `eval_cases` / `eval_runs` 表；断言 contains / not_contains / regex / tool_used / tool_not_used；评测页（侧栏「评测」）管理套件 / 用例、运行并查看逐用例结果、导出 Markdown / JSON 报告；`POST /api/runs/:id/replay` 回放历史 run 并对比输出 / 工具调用（运行详情「回放」按钮）；评测 CLI `pnpm eval -- --suite <套件>`。
+- **迁移 v9**：`mcp_servers`、`automations`、`automation_runs`、`eval_suites`、`eval_cases`、`eval_runs`、`runs.parent_run_id`；默认助手工具追加 `load_skill` / `run_subagent`。
+
+### 修复
+
+- `.composer-wrap` 补充 `position: relative`：修复 @ 提及弹层、上下文详情浮层与斜杠命令弹层相对 `.chat-page` 定位而落在视口上方的问题。
+
+### 验证
+
+- `pnpm test` 49 / 49（新增 phase4 9 项，覆盖 MCP 双传输 / 审批 / 只读拒绝 / 资源、Skills、命令展开、规则注入、子 agent 隔离、自动化调度、评测 / 报告 / 回放、会话命令支撑）；`pnpm build`、web / gateway lint 通过。
+- 浏览器实测：扩展（MCP / 技能 / 命令 / 规则）、自动化、评测页；输入 `/` 弹出命令面板、Tab 补全、`/plan` 切换计划模式；上下文详情浮层正常定位。
+- 版本 0.5.0 → 0.6.0。
+
 ## Unreleased — 桌面端体验修复（2026-12-23）
 
 ### 修复
