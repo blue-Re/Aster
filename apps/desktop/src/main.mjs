@@ -1,10 +1,15 @@
 import { app, BrowserWindow, dialog, shell, utilityProcess, safeStorage, ipcMain } from 'electron';
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import electronUpdater from 'electron-updater';
+import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 
+const { autoUpdater } = electronUpdater;
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const appStartedAt = Date.now();
+let startupMs = null;
 
 app.setName('Glass Harness');
 
@@ -17,6 +22,17 @@ let mainWindow = null;
 let gatewayProcess = null;
 let gatewayLogStream = null;
 let apiBaseUrl = 'http://127.0.0.1:4000/api';
+
+/** 自动更新状态（主进程维护，渲染层通过 IPC 订阅） */
+let updateState = {
+  status: 'idle',
+  message: '',
+  version: null,
+  releaseNotes: null,
+  releaseDate: null,
+  progress: null,
+  updatedAt: null,
+};
 
 
 /** ---------------- 密钥存储（OS Keychain / safeStorage） ---------------- */
@@ -127,6 +143,213 @@ function registerSecretIpc() {
     if (!value) return { ok: false, error: 'empty path' };
     const error = await shell.openPath(value);
     return error ? { ok: false, error } : { ok: true };
+  });
+}
+
+/* ---------------- 自动更新（electron-updater，仅打包后的安装版可用） ---------------- */
+
+function normalizeReleaseNotes(notes) {
+  if (!notes) return '';
+  if (typeof notes === 'string') return notes.slice(0, 8000);
+  if (Array.isArray(notes)) {
+    return notes
+      .map((item) => `## ${item?.version ?? ''}\n${typeof item?.note === 'string' ? item.note : ''}`)
+      .join('\n\n')
+      .slice(0, 8000);
+  }
+  return '';
+}
+
+function currentUpdateState() {
+  return {
+    ...updateState,
+    supported: app.isPackaged,
+    currentVersion: app.getVersion(),
+    feedConfigured: Boolean(process.env.HARNESS_UPDATE_URL) || app.isPackaged,
+  };
+}
+
+function broadcastUpdateState(patch) {
+  updateState = { ...updateState, ...patch, updatedAt: new Date().toISOString() };
+  const snapshot = currentUpdateState();
+  try {
+    mainWindow?.webContents.send('harness:update:status', snapshot);
+  } catch {
+    // 窗口还没准备好，忽略
+  }
+  if (readTelemetry().optIn && (patch.status === 'error' || patch.status === 'downloaded' || patch.status === 'available')) {
+    recordDiagnostic('update', { status: snapshot.status, version: snapshot.version });
+  }
+  return snapshot;
+}
+
+function configureUpdater() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = console;
+  // 发布地址默认来自打包时的 publish 配置（app-update.yml）；可用环境变量覆盖（灰度 / 私有部署）
+  const feedUrl = process.env.HARNESS_UPDATE_URL;
+  if (feedUrl) {
+    try {
+      autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
+    } catch {
+      // 忽略非法地址，后续检查会报错
+    }
+  }
+  autoUpdater.on('checking-for-update', () => broadcastUpdateState({ status: 'checking', message: '正在检查更新…' }));
+  autoUpdater.on('update-available', (info) =>
+    broadcastUpdateState({
+      status: 'available',
+      version: info?.version ?? null,
+      releaseNotes: normalizeReleaseNotes(info?.releaseNotes),
+      releaseDate: info?.releaseDate ?? null,
+      progress: null,
+      message: `发现新版本 v${info?.version ?? ''}`,
+    }),
+  );
+  autoUpdater.on('update-not-available', (info) =>
+    broadcastUpdateState({
+      status: 'up-to-date',
+      version: info?.version ?? null,
+      progress: null,
+      message: '当前已是最新版本',
+    }),
+  );
+  autoUpdater.on('download-progress', (progress) => {
+    const percent = Math.max(0, Math.min(100, Math.round(progress?.percent ?? 0)));
+    broadcastUpdateState({ status: 'downloading', progress: percent, message: `正在下载更新… ${percent}%` });
+  });
+  autoUpdater.on('update-downloaded', (info) =>
+    broadcastUpdateState({
+      status: 'downloaded',
+      version: info?.version ?? null,
+      progress: 100,
+      message: '更新已下载，重启应用即可安装',
+    }),
+  );
+  autoUpdater.on('error', (error) =>
+    broadcastUpdateState({
+      status: 'error',
+      message: `检查更新失败：${error instanceof Error ? error.message : String(error)}`,
+    }),
+  );
+}
+
+function registerUpdaterIpc() {
+  ipcMain.handle('harness:update:state', async () => currentUpdateState());
+  ipcMain.handle('harness:update:check', async () => {
+    if (!app.isPackaged) {
+      return broadcastUpdateState({
+        status: 'unsupported',
+        message: '当前是开发模式（未打包），自动更新不可用；打包安装版才支持检查更新。',
+      });
+    }
+    try {
+      broadcastUpdateState({ status: 'checking', message: '正在检查更新…' });
+      await autoUpdater.checkForUpdates();
+    } catch (error) {
+      broadcastUpdateState({
+        status: 'error',
+        message: `检查更新失败：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+    return currentUpdateState();
+  });
+  ipcMain.handle('harness:update:download', async () => {
+    if (!app.isPackaged) return currentUpdateState();
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch (error) {
+      broadcastUpdateState({
+        status: 'error',
+        message: `下载更新失败：${error instanceof Error ? error.message : String(error)}`,
+      });
+    }
+    return currentUpdateState();
+  });
+  ipcMain.handle('harness:update:install', async () => {
+    if (!app.isPackaged) return { ok: false, error: '当前版本不支持自动安装更新' };
+    if (updateState.status !== 'downloaded') return { ok: false, error: '还没有下载完成的更新' };
+    setImmediate(() => {
+      try {
+        autoUpdater.quitAndInstall(false, true);
+      } catch {
+        // 忽略
+      }
+    });
+    return { ok: true };
+  });
+}
+
+/* ---------------- 本地诊断（opt-in，只写本机文件，不上传） ---------------- */
+
+function telemetryFile() {
+  return join(app.getPath('userData'), 'telemetry.json');
+}
+
+function readTelemetry() {
+  try {
+    if (!existsSync(telemetryFile())) return { optIn: false };
+    const parsed = JSON.parse(readFileSync(telemetryFile(), 'utf8'));
+    return { optIn: Boolean(parsed?.optIn) };
+  } catch {
+    return { optIn: false };
+  }
+}
+
+function writeTelemetry(next) {
+  const value = { optIn: Boolean(next?.optIn) };
+  try {
+    writeFileSync(telemetryFile(), JSON.stringify(value, null, 2), 'utf8');
+  } catch {
+    // 忽略写入失败
+  }
+  return value;
+}
+
+function recordDiagnostic(event, data) {
+  try {
+    const dir = join(app.getPath('userData'), 'diagnostics');
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, 'events.jsonl'), `${JSON.stringify({ time: new Date().toISOString(), event, ...data })}\n`);
+  } catch {
+    // 忽略
+  }
+}
+
+function diagnosticsSnapshot() {
+  return {
+    appVersion: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    arch: process.arch,
+    packaged: app.isPackaged,
+    startupMs,
+    uptimeSeconds: Math.round(process.uptime()),
+    memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+    userDataDir: app.getPath('userData'),
+    logsDir: join(app.getPath('userData'), 'logs'),
+    telemetryOptIn: readTelemetry().optIn,
+  };
+}
+
+function registerDiagnosticsIpc() {
+  ipcMain.handle('harness:diagnostics:get', async () => diagnosticsSnapshot());
+  ipcMain.handle('harness:telemetry:get', async () => readTelemetry());
+  ipcMain.handle('harness:telemetry:set', async (_event, optIn) => writeTelemetry({ optIn }));
+  ipcMain.handle('harness:diagnostics:report', async (_event, event, data) => {
+    if (!readTelemetry().optIn) return { ok: false };
+    recordDiagnostic(String(event ?? 'renderer'), data && typeof data === 'object' ? data : {});
+    return { ok: true };
+  });
+  ipcMain.handle('harness:open-external', async (_event, url) => {
+    const value = String(url ?? '').trim();
+    if (!/^https?:\/\//i.test(value)) return { ok: false, error: 'only http(s) urls' };
+    await shell.openExternal(value);
+    return { ok: true };
   });
 }
 
@@ -286,12 +509,24 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   registerSecretIpc();
+  registerUpdaterIpc();
+  registerDiagnosticsIpc();
+  configureUpdater();
   try {
     await createWindow();
   } catch (error) {
     dialog.showErrorBox('Glass Harness 启动失败', error instanceof Error ? error.message : String(error));
     app.quit();
     return;
+  }
+  startupMs = Date.now() - appStartedAt;
+  if (readTelemetry().optIn) recordDiagnostic('app-ready', { startupMs });
+  if (app.isPackaged) {
+    // 打包后的安装版：稍后静默检查一次更新（不阻塞启动）
+    const timer = setTimeout(() => {
+      void autoUpdater.checkForUpdates().catch(() => undefined);
+    }, 8_000);
+    timer.unref?.();
   }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
