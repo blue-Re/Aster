@@ -10,6 +10,8 @@ export type RunRow = {
   conversationId: string | null;
   agentId: string | null;
   modelId: string | null;
+  /** 子 agent 运行：指向发起它的主 run */
+  parentRunId: string | null;
   status: RunStatus;
   input: string;
   output: string | null;
@@ -26,6 +28,7 @@ type RawRun = {
   conversation_id: string | null;
   agent_id: string | null;
   model_id: string | null;
+  parent_run_id?: string | null;
   status: string;
   input: string;
   output: string | null;
@@ -52,6 +55,7 @@ function mapRun(row: RawRun): RunRow {
     conversationId: row.conversation_id,
     agentId: row.agent_id,
     modelId: row.model_id,
+    parentRunId: row.parent_run_id ?? null,
     status: row.status as RunStatus,
     input: row.input,
     output: row.output,
@@ -67,15 +71,30 @@ function mapRun(row: RawRun): RunRow {
 export class RunRepository {
   constructor(private readonly db: HarnessDb) {}
 
-  create(input: { conversationId: string; agentId: string; modelId: string; input: string }): RunRow {
+  create(input: {
+    conversationId: string | null;
+    agentId: string;
+    modelId: string;
+    input: string;
+    parentRunId?: string | null;
+  }): RunRow {
     const id = `run_${randomUUID()}`;
     const now = new Date().toISOString();
     this.db
       .prepare(
-        `INSERT INTO runs (id, conversation_id, agent_id, model_id, status, input, output, error, steps, usage, started_at, completed_at, created_at)
-         VALUES (?, ?, ?, ?, 'running', ?, NULL, NULL, '[]', NULL, ?, NULL, ?)`,
+        `INSERT INTO runs (id, conversation_id, agent_id, model_id, parent_run_id, status, input, output, error, steps, usage, started_at, completed_at, created_at)
+         VALUES (?, ?, ?, ?, ?, 'running', ?, NULL, NULL, '[]', NULL, ?, NULL, ?)`,
       )
-      .run(id, input.conversationId, input.agentId, input.modelId, input.input, now, now);
+      .run(
+        id,
+        input.conversationId,
+        input.agentId,
+        input.modelId,
+        input.parentRunId ?? null,
+        input.input,
+        now,
+        now,
+      );
     return this.findById(id)!;
   }
 
@@ -111,7 +130,7 @@ export class RunRepository {
     return row ? mapRun(row) : null;
   }
 
-  list(options: { conversationId?: string; agentId?: string; limit?: number } = {}): RunRow[] {
+  list(options: { conversationId?: string; agentId?: string; parentRunId?: string; limit?: number } = {}): RunRow[] {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
     if (options.conversationId) {
@@ -121,6 +140,10 @@ export class RunRepository {
     if (options.agentId) {
       conditions.push('agent_id = ?');
       params.push(options.agentId);
+    }
+    if (options.parentRunId) {
+      conditions.push('parent_run_id = ?');
+      params.push(options.parentRunId);
     }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);

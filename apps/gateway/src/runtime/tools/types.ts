@@ -25,12 +25,22 @@ export type FileChange = {
 
 export type ToolOutputChunk = { stream: 'stdout' | 'stderr'; text: string };
 
+/** 运行时注入的已启用技能（load_skill 工具使用；不直接读盘） */
+export type SkillContext = {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  dir: string;
+};
+
 export type ToolExecutionContext = {
   signal?: AbortSignal;
   workspaceRoot?: string | null;
   conversationId?: string;
   runId?: string;
   dataDir?: string;
+  skills?: SkillContext[];
   onOutput?: (chunk: ToolOutputChunk) => void;
   maxOutputChars?: number;
 };

@@ -154,6 +154,7 @@ export class ConversationRepository {
       title?: string;
       archived?: boolean;
       pinned?: boolean;
+      agentId?: string;
       modelId?: string | null;
       workspaceId?: string | null;
       permissionMode?: 'readonly' | 'ask' | 'auto';
@@ -171,12 +172,13 @@ export class ConversationRepository {
     const now = new Date().toISOString();
     this.db
       .prepare(
-        'UPDATE conversations SET title = ?, archived = ?, pinned = ?, model_id = ?, workspace_id = ?, permission_mode = ?, memory_mode = ?, knowledge_base_ids = ?, context_window_override = ?, allow_memory_to_cloud = ?, allow_knowledge_to_cloud = ?, summary = ?, summary_until_seq = ?, updated_at = ? WHERE id = ?',
+        'UPDATE conversations SET title = ?, archived = ?, pinned = ?, agent_id = ?, model_id = ?, workspace_id = ?, permission_mode = ?, memory_mode = ?, knowledge_base_ids = ?, context_window_override = ?, allow_memory_to_cloud = ?, allow_knowledge_to_cloud = ?, summary = ?, summary_until_seq = ?, updated_at = ? WHERE id = ?',
       )
       .run(
         patch.title ?? existing.title,
         (patch.archived ?? existing.archived) ? 1 : 0,
         (patch.pinned ?? existing.pinned) ? 1 : 0,
+        patch.agentId ?? existing.agentId,
         patch.modelId !== undefined ? patch.modelId : existing.modelId,
         patch.workspaceId !== undefined ? patch.workspaceId : existing.workspaceId,
         patch.permissionMode ?? existing.permissionMode,
@@ -213,6 +215,20 @@ export class ConversationRepository {
     this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
     const result = this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
     return Number(result.changes) > 0;
+  }
+
+  /** 清空会话历史（消息、运行记录、审批与摘要）；保留会话本身和配置 */
+  clearHistory(id: string): boolean {
+    const existing = this.findById(id);
+    if (!existing) return false;
+    this.db.prepare('DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)').run(id);
+    this.db.prepare('DELETE FROM file_changes WHERE conversation_id = ?').run(id);
+    this.db.prepare('DELETE FROM runs WHERE conversation_id = ?').run(id);
+    this.db.prepare('DELETE FROM messages WHERE conversation_id = ?').run(id);
+    this.db
+      .prepare('UPDATE conversations SET summary = NULL, summary_until_seq = 0, updated_at = ? WHERE id = ?')
+      .run(new Date().toISOString(), id);
+    return true;
   }
 
   countByAgent(agentId: string): number {

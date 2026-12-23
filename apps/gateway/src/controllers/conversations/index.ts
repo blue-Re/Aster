@@ -64,6 +64,9 @@ export class ConversationController {
     if (result.data.workspaceId && !this.workspaces.findById(result.data.workspaceId)) {
       ctx.throw(400, '指定的工作区不存在');
     }
+    if (result.data.agentId && !this.agents.findById(result.data.agentId)) {
+      ctx.throw(400, '指定的助手不存在');
+    }
     const updated = this.conversations.update(ctx.params.id, result.data);
     if (!updated) ctx.throw(404, '会话不存在');
     ctx.body = updated;
@@ -73,6 +76,14 @@ export class ConversationController {
     const removed = this.conversations.remove(ctx.params.id);
     if (!removed) ctx.throw(404, '会话不存在');
     ctx.status = 204;
+  }
+
+  /** POST /api/conversations/:id/clear：清空会话历史（/clear 命令） */
+  async clear(ctx: Context) {
+    const cleared = this.conversations.clearHistory(ctx.params.id);
+    if (!cleared) ctx.throw(404, '会话不存在');
+    const conversation = this.conversations.findById(ctx.params.id);
+    ctx.body = { ok: true, conversation };
   }
 
   /** POST /api/conversations/:id/compact：手动把历史消息压缩为滚动摘要 */

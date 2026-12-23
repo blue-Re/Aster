@@ -16,19 +16,24 @@ import { WorkspaceRepository } from '../../repositories/workspaces.js';
 import { HttpError, errorMessage, isAbortError } from '../../runtime/errors.js';
 import { logger } from '../../runtime/logger/index.js';
 import {
+  evaluateMcpToolPolicy,
   evaluateToolPolicy,
   executeTool,
   summarizeToolCall,
   toProviderTools,
   type ToolPermissionMode,
 } from '../../runtime/tools/index.js';
-import type { ToolOutcome } from '../../runtime/tools/types.js';
+import type { SkillContext, ToolOutcome } from '../../runtime/tools/types.js';
 import { waitForInteraction } from '../../runtime/interactions.js';
 import { readFileText, resolveWorkspacePath } from '../../runtime/workspace.js';
 import { KnowledgeService } from '../knowledge/service.js';
+import { McpManager, type McpToolBinding } from '../mcp/manager.js';
 import { extractMemoriesWithModel } from '../memory/extract.js';
 import { extractByRules } from '../memory/rules.js';
 import { MemoryService } from '../memory/service.js';
+import { collectRules } from '../rules/service.js';
+import { buildSkillsBlock, listSkills } from '../skills/service.js';
+import { runSubagentTasks, type SubagentTaskInput } from '../subagents/run.js';
 import {
   assembleContext,
   fitMessagesToBudget,
@@ -128,6 +133,7 @@ export type RunTurnParams = {
  * - 运行结束后异步提炼记忆
  */
 export class AgentRuntime {
+  private readonly db: HarnessDb;
   private readonly agents: AgentRepository;
   private readonly conversations: ConversationRepository;
   private readonly messages: MessageRepository;
@@ -140,6 +146,7 @@ export class AgentRuntime {
   private readonly workspaces: WorkspaceRepository;
 
   constructor(db: HarnessDb) {
+    this.db = db;
     this.agents = new AgentRepository(db);
     this.conversations = new ConversationRepository(db);
     this.messages = new MessageRepository(db);
@@ -239,11 +246,38 @@ export class AgentRuntime {
 
       // 3. 装配上下文；超出预算时先压缩早期历史
       const capabilities = model.capabilities ?? [];
-      const tools = planMode
+      // 四期：规则（AGENTS.md 等）自动注入；技能目录按需加载；已启用 MCP 服务端的工具直接可用
+      const rules = collectRules({ dataDir: config.dataDir, workspaceRoot, db: this.db });
+      const allSkills = listSkills({ dataDir: config.dataDir, workspaceRoot, db: this.db });
+      const skillCatalog: SkillContext[] = allSkills
+        .filter((skill) => skill.enabled)
+        .map((skill) => ({
+          id: skill.id,
+          name: skill.name,
+          description: skill.description,
+          body: skill.body,
+          dir: skill.dir,
+        }));
+      const skillsBlock = planMode ? '' : buildSkillsBlock(allSkills);
+      const mcpManager = new McpManager(this.db);
+      const mcpBindings: Map<string, McpToolBinding> = planMode ? new Map() : mcpManager.toolBindings();
+      const builtinProviderTools = planMode
         ? []
         : capabilities.includes('tools')
           ? toProviderTools(agent.toolNames)
           : [];
+      const mcpProviderTools: ProviderTool[] =
+        planMode || !capabilities.includes('tools')
+          ? []
+          : [...mcpBindings.values()].map((binding) => ({
+              type: 'function' as const,
+              function: {
+                name: binding.exposedName,
+                description: `[MCP · ${binding.serverName}] ${binding.description}`,
+                parameters: binding.inputSchema as Record<string, unknown>,
+              },
+            }));
+      const tools: ProviderTool[] = [...builtinProviderTools, ...mcpProviderTools];
       const provider = getProvider({
         providerType: model.provider,
         modelName: model.modelName,
@@ -253,7 +287,9 @@ export class AgentRuntime {
       });
 
       const extraContext = this.buildExtraContext(input, workspaceRoot, permissionMode, planMode);
-      const systemPrompt = [agent.systemPrompt, extraContext].filter(Boolean).join('\n\n');
+      const systemPrompt = [agent.systemPrompt, rules.block, skillsBlock, extraContext]
+        .filter(Boolean)
+        .join('\n\n');
       let assembled = this.assemble(conversationId, systemPrompt, model, memoryBlock.block, knowledgeBlock.block, tools);
       let compaction: { summarized: boolean; upToSeq: number; messageCount: number } | undefined;
 
@@ -381,9 +417,99 @@ export class AgentRuntime {
             steps.push({ type: 'todo', step: stepIndex + 1, items: todos });
             emit({ type: 'todo', items: todos });
             outcome = { ok: true, result: { todos } };
+          } else if (name === 'run_subagent') {
+            const rawTasks = Array.isArray(args.tasks) ? args.tasks : [];
+            const subTasks: SubagentTaskInput[] = rawTasks
+              .slice(0, 4)
+              .map((item) => {
+                const record = (item ?? {}) as Record<string, unknown>;
+                return {
+                  title: String(record.title ?? '子任务').trim().slice(0, 120) || '子任务',
+                  prompt: String(record.prompt ?? '').trim().slice(0, 8000),
+                };
+              })
+              .filter((task) => task.prompt.length > 0);
+            if (subTasks.length === 0) {
+              outcome = {
+                ok: false,
+                error: 'run_subagent 需要至少一个包含 prompt 的子任务（tasks: [{ title, prompt }]）',
+              };
+            } else {
+              const subResults = await runSubagentTasks({
+                db: this.db,
+                parentRunId: run.id,
+                agent,
+                model,
+                workspaceRoot,
+                dataDir: config.dataDir,
+                skills: skillCatalog,
+                tasks: subTasks,
+                signal,
+              });
+              const summaries = subResults.map((item) => ({
+                title: item.title,
+                ok: item.ok,
+                output: item.output,
+                ...(item.error ? { error: item.error } : {}),
+                subRunId: item.subRunId,
+                durationMs: item.durationMs,
+                steps: item.steps,
+                toolCalls: item.toolCalls,
+              }));
+              steps.push({ type: 'subagent', step: stepIndex + 1, callId: call.id, tasks: summaries });
+              emit({
+                type: 'subagent',
+                callId: call.id,
+                tasks: summaries.map((item) => ({
+                  title: item.title,
+                  ok: item.ok,
+                  output: item.output,
+                  ...(item.error ? { error: item.error } : {}),
+                  subRunId: item.subRunId,
+                  durationMs: item.durationMs,
+                  steps: item.steps,
+                })),
+              });
+              const anyOk = summaries.some((item) => item.ok);
+              outcome = {
+                ok: anyOk,
+                result: { tasks: summaries },
+                ...(anyOk ? {} : { error: '所有子任务都执行失败' }),
+              };
+            }
           } else {
-            const policy = evaluateToolPolicy(name, args, { mode: permissionMode, workspaceRoot });
+            const mcpBinding = mcpBindings.get(name);
+            const policy = mcpBinding
+              ? evaluateMcpToolPolicy(name, args, {
+                  mode: permissionMode,
+                  serverName: mcpBinding.serverName,
+                  toolName: mcpBinding.toolName,
+                })
+              : evaluateToolPolicy(name, args, { mode: permissionMode, workspaceRoot });
             let action = policy.action;
+
+            const runTool = async (): Promise<ToolOutcome> => {
+              if (mcpBinding) {
+                const mcpOutcome = await mcpManager.callTool(
+                  mcpBinding.serverId,
+                  mcpBinding.toolName,
+                  args,
+                  { signal },
+                );
+                if (mcpOutcome.ok) return { ok: true, result: mcpOutcome.result };
+                return { ok: false, error: mcpOutcome.error ?? 'MCP 工具调用失败' };
+              }
+              return executeTool(name, call.function.arguments, {
+                signal,
+                workspaceRoot,
+                conversationId,
+                runId: run.id,
+                dataDir: config.dataDir,
+                skills: skillCatalog,
+                onOutput: (chunk) =>
+                  emit({ type: 'tool_output', callId: call.id, stream: chunk.stream, text: chunk.text }),
+              });
+            };
 
             // 持久化的"总是允许"规则（不影响 high risk 的 run_command：危险命令每次都要确认）
             if (action === 'ask') {
@@ -465,26 +591,10 @@ export class AgentRuntime {
                 } else if (decision === 'allow_global') {
                   this.approvals.addRule({ key: `global:${name}`, scope: 'global', toolName: name });
                 }
-                outcome = await executeTool(name, call.function.arguments, {
-                  signal,
-                  workspaceRoot,
-                  conversationId,
-                  runId: run.id,
-                  dataDir: config.dataDir,
-                  onOutput: (chunk) =>
-                    emit({ type: 'tool_output', callId: call.id, stream: chunk.stream, text: chunk.text }),
-                });
+                outcome = await runTool();
               }
             } else {
-              outcome = await executeTool(name, call.function.arguments, {
-                signal,
-                workspaceRoot,
-                conversationId,
-                runId: run.id,
-                dataDir: config.dataDir,
-                onOutput: (chunk) =>
-                  emit({ type: 'tool_output', callId: call.id, stream: chunk.stream, text: chunk.text }),
-              });
+              outcome = await runTool();
             }
           }
 

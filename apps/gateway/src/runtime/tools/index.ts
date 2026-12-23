@@ -99,6 +99,75 @@ const TODO_TOOL: BuiltinTool = {
   },
 };
 
+const LOAD_SKILL_TOOL: BuiltinTool = {
+  name: 'load_skill',
+  description:
+    '加载某个技能（SKILL.md）的完整说明。系统提示的 <skills> 区块列出了已启用技能的 id 与用途；当任务与某个技能匹配时，先调用本工具加载完整步骤，再严格按说明执行。',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      skill: { type: 'string', description: '技能 id（如 user:code-review）或技能名称' },
+    },
+    required: ['skill'],
+  },
+  timeoutMs: 3_000,
+  kind: 'read',
+  execute(args, context) {
+    const skills = context.skills ?? [];
+    if (skills.length === 0) {
+      throw new Error('当前没有启用的技能。可以在「设置 → 扩展 → 技能」中安装并启用 SKILL.md');
+    }
+    const query = String(args.skill ?? '').trim().toLowerCase();
+    if (!query) throw new Error('请提供要加载的技能 id 或名称');
+    const match =
+      skills.find((skill) => skill.id.toLowerCase() === query) ??
+      skills.find((skill) => skill.name.toLowerCase() === query) ??
+      skills.find((skill) => skill.name.toLowerCase().includes(query) || skill.id.toLowerCase().includes(query));
+    if (!match) {
+      throw new Error(`未找到技能：${String(args.skill ?? '')}。可用技能：${skills.map((skill) => skill.name).join('、')}`);
+    }
+    const MAX = 24_000;
+    const truncated = match.body.length > MAX;
+    return {
+      id: match.id,
+      name: match.name,
+      description: match.description,
+      instructions: truncated ? `${match.body.slice(0, MAX)}\n\n…[技能内容过长，已截断]` : match.body,
+      dir: match.dir,
+      ...(truncated ? { truncated: true } : {}),
+    };
+  },
+};
+
+const RUN_SUBAGENT_TOOL: BuiltinTool = {
+  name: 'run_subagent',
+  description:
+    '把独立的子任务并行委派给子 agent。每个子任务在全新的隔离上下文中运行（看不到当前对话历史），只能使用只读工具（读文件、搜索、联网查询等），最后只把结论回传给你。适合：多个可以并行调研的问题、大量文件阅读、彼此独立的分析。子任务说明必须自包含。',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      tasks: {
+        type: 'array',
+        description: '子任务列表（1–4 个），会并行执行',
+        items: {
+          type: 'object',
+          properties: {
+            title: { type: 'string', description: '子任务简短标题' },
+            prompt: { type: 'string', description: '交给子 agent 的完整任务说明（看不到当前对话，需包含必要背景）' },
+          },
+          required: ['title', 'prompt'],
+        },
+      },
+    },
+    required: ['tasks'],
+  },
+  timeoutMs: 1_000,
+  kind: 'state',
+  execute() {
+    throw new Error('run_subagent 由运行时处理');
+  },
+};
+
 const BUILTIN_TOOLS: BuiltinTool[] = [
   CALCULATOR_TOOL,
   CURRENT_TIME_TOOL,
@@ -107,6 +176,8 @@ const BUILTIN_TOOLS: BuiltinTool[] = [
   ...webTools,
   ASK_USER_TOOL,
   TODO_TOOL,
+  LOAD_SKILL_TOOL,
+  RUN_SUBAGENT_TOOL,
 ];
 
 const TOOL_MAP = new Map(BUILTIN_TOOLS.map((tool) => [tool.name, tool]));
@@ -314,9 +385,35 @@ export function summarizeToolCall(name: string, args: Record<string, unknown>): 
       return `向你提问：${str(args.question, 80)}`;
     case 'todo_write':
       return `更新任务清单（${Array.isArray(args.todos) ? args.todos.length : 0} 项）`;
+    case 'load_skill':
+      return `加载技能 ${str(args.skill, 80)}`;
+    case 'run_subagent':
+      return `委派子 agent（${Array.isArray(args.tasks) ? args.tasks.length : 0} 个子任务）`;
     default:
       return `${name}(${str(JSON.stringify(args ?? {}), 120)})`;
   }
+}
+
+/** MCP 外部工具的权限策略：只读模式拒绝，询问模式逐次确认，自动模式放行 */
+export function evaluateMcpToolPolicy(
+  exposedName: string,
+  args: Record<string, unknown>,
+  options: { mode: ToolPermissionMode; serverName?: string; toolName?: string },
+): ToolPolicyDecision {
+  const label = options.serverName
+    ? `${options.serverName} · ${options.toolName ?? exposedName}`
+    : (options.toolName ?? exposedName);
+  const summary = `MCP 工具 ${label}（${String(JSON.stringify(args ?? {})).replace(/\s+/g, ' ').slice(0, 120)}）`;
+  if (options.mode === 'readonly') {
+    return {
+      action: 'deny',
+      risk: 'low',
+      summary,
+      reason: '当前权限模式为「只读」，禁止调用 MCP 工具',
+    };
+  }
+  if (options.mode === 'auto') return { action: 'allow', risk: 'low', summary };
+  return { action: 'ask', risk: 'medium', summary, reason: '调用外部 MCP 工具前需要确认' };
 }
 
 export function evaluateToolPolicy(
