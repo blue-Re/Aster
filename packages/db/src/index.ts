@@ -253,6 +253,122 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE conversations ADD COLUMN allow_knowledge_to_cloud INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  {
+    version: 9,
+    name: 'phase4-ecosystem-automation-eval',
+    sql: `
+      CREATE TABLE mcp_servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        transport TEXT NOT NULL DEFAULT 'stdio',
+        command TEXT,
+        args TEXT NOT NULL DEFAULT '[]',
+        env TEXT NOT NULL DEFAULT '{}',
+        cwd TEXT,
+        url TEXT,
+        headers TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        last_error TEXT,
+        server_info TEXT,
+        tools_cache TEXT NOT NULL DEFAULT '[]',
+        resources_cache TEXT NOT NULL DEFAULT '[]',
+        last_connected_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE automations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        agent_id TEXT,
+        model_id TEXT,
+        workspace_id TEXT,
+        schedule_kind TEXT NOT NULL DEFAULT 'manual',
+        interval_minutes INTEGER,
+        daily_time TEXT,
+        permission_mode TEXT NOT NULL DEFAULT 'readonly',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at TEXT,
+        last_run_at TEXT,
+        last_status TEXT,
+        last_run_id TEXT,
+        last_error TEXT,
+        run_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE automation_runs (
+        id TEXT PRIMARY KEY,
+        automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+        conversation_id TEXT,
+        run_id TEXT,
+        status TEXT NOT NULL,
+        output TEXT,
+        error TEXT,
+        trigger TEXT NOT NULL DEFAULT 'schedule',
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+      CREATE INDEX idx_automation_runs ON automation_runs(automation_id, started_at);
+
+      CREATE TABLE eval_suites (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE eval_cases (
+        id TEXT PRIMARY KEY,
+        suite_id TEXT NOT NULL REFERENCES eval_suites(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        input TEXT NOT NULL,
+        agent_id TEXT,
+        model_id TEXT,
+        workspace_id TEXT,
+        assertions TEXT NOT NULL DEFAULT '[]',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_eval_cases_suite ON eval_cases(suite_id);
+
+      CREATE TABLE eval_runs (
+        id TEXT PRIMARY KEY,
+        suite_id TEXT NOT NULL REFERENCES eval_suites(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'running',
+        total INTEGER NOT NULL DEFAULT 0,
+        passed INTEGER NOT NULL DEFAULT 0,
+        results TEXT NOT NULL DEFAULT '[]',
+        summary TEXT,
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+      CREATE INDEX idx_eval_runs_suite ON eval_runs(suite_id, started_at);
+
+      ALTER TABLE runs ADD COLUMN parent_run_id TEXT;
+      CREATE INDEX idx_runs_parent ON runs(parent_run_id);
+
+      UPDATE agents
+      SET tool_names = (
+        SELECT json_group_array(value) FROM (
+          SELECT value FROM json_each(agents.tool_names)
+          UNION
+          SELECT 'load_skill'
+          UNION
+          SELECT 'run_subagent'
+        )
+      )
+      WHERE id = 'agent_glass_assistant'
+        AND json_valid(tool_names)
+        AND tool_names NOT LIKE '%load_skill%';
+    `,
+  },
 ];
 
 function nowIso(): string {
@@ -351,6 +467,8 @@ function seed(db: HarnessDb): void {
         'web_fetch',
         'ask_user_question',
         'todo_write',
+        'load_skill',
+        'run_subagent',
       ]),
       'default',
       1,
@@ -460,6 +578,12 @@ export function resetDatabase(db: HarnessDb): void {
       DELETE FROM knowledge_bases;
       DELETE FROM agents;
       DELETE FROM models;
+      DELETE FROM automation_runs;
+      DELETE FROM automations;
+      DELETE FROM eval_runs;
+      DELETE FROM eval_cases;
+      DELETE FROM eval_suites;
+      DELETE FROM mcp_servers;
       DELETE FROM settings;
     `);
     db.exec('COMMIT');

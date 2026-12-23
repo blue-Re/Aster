@@ -1,6 +1,6 @@
 {
   "name": "@agent-harness/gateway",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "main": "dist/index.js",
@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "bundle": "esbuild dist/index.js --bundle --platform=node --format=esm --target=node22 --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/bundle.mjs",
     "start": "node dist/index.js",
+    "eval": "node dist/cli/eval.js",
     "test": "node --test dist/__tests__/*.test.js",
     "lint": "tsc -p tsconfig.json --noEmit"
   },

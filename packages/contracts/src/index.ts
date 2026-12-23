@@ -123,6 +123,8 @@ export const updateConversationSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   archived: z.boolean().optional(),
   pinned: z.boolean().optional(),
+  /** 切换会话使用的助手（/agent 命令） */
+  agentId: z.string().min(1).optional(),
   /** 可选的模型覆盖：null 表示恢复跟随 Agent */
   modelId: z.string().min(1).nullable().optional(),
   workspaceId: z.string().min(1).nullable().optional(),
@@ -243,6 +245,166 @@ export const knowledgeEmbeddingSettingsSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// 四期：MCP / 技能 / 命令 / 规则
+// ---------------------------------------------------------------------------
+
+export const mcpTransportSchema = z.enum(['stdio', 'http']);
+export type McpTransport = z.infer<typeof mcpTransportSchema>;
+
+export const createMcpServerSchema = z.object({
+  name: z.string().min(1).max(120),
+  description: z.string().max(500).optional().default(''),
+  transport: mcpTransportSchema.optional().default('stdio'),
+  command: z.string().max(500).nullable().optional(),
+  args: z.array(z.string().max(1000)).max(50).optional().default([]),
+  env: z.record(z.string(), z.string()).optional().default({}),
+  cwd: z.string().max(1000).nullable().optional(),
+  url: z.string().url().nullable().optional(),
+  headers: z.record(z.string(), z.string()).optional().default({}),
+  enabled: z.boolean().optional().default(true),
+});
+export type CreateMcpServerInput = z.infer<typeof createMcpServerSchema>;
+
+export const updateMcpServerSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  description: z.string().max(500).optional(),
+  transport: mcpTransportSchema.optional(),
+  command: z.string().max(500).nullable().optional(),
+  args: z.array(z.string().max(1000)).max(50).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  cwd: z.string().max(1000).nullable().optional(),
+  url: z.string().url().nullable().optional(),
+  headers: z.record(z.string(), z.string()).optional(),
+  enabled: z.boolean().optional(),
+});
+export type UpdateMcpServerInput = z.infer<typeof updateMcpServerSchema>;
+
+export const mcpTestSchema = z.object({
+  transport: mcpTransportSchema.optional().default('stdio'),
+  command: z.string().max(500).nullable().optional(),
+  args: z.array(z.string().max(1000)).max(50).optional().default([]),
+  env: z.record(z.string(), z.string()).optional().default({}),
+  cwd: z.string().max(1000).nullable().optional(),
+  url: z.string().url().nullable().optional(),
+  headers: z.record(z.string(), z.string()).optional().default({}),
+});
+
+export const skillNameSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/, '名称只能包含字母、数字、点、下划线和短横线');
+
+export const createSkillSchema = z.object({
+  name: skillNameSchema,
+  description: z.string().max(500).optional().default(''),
+  content: z.string().min(1).max(50_000),
+});
+export type CreateSkillInput = z.infer<typeof createSkillSchema>;
+
+export const toggleSkillSchema = z.object({ enabled: z.boolean() });
+
+export const saveCommandSchema = z.object({
+  name: skillNameSchema,
+  description: z.string().max(300).optional().default(''),
+  argumentHint: z.string().max(200).optional().default(''),
+  template: z.string().min(1).max(20_000),
+});
+export type SaveCommandInput = z.infer<typeof saveCommandSchema>;
+
+export const saveRulesSchema = z.object({ content: z.string().max(50_000) });
+export const rulesSettingsSchema = z.object({ enabled: z.boolean() });
+
+// ---------------------------------------------------------------------------
+// 四期：自动化 / 评测 / 回放
+// ---------------------------------------------------------------------------
+
+export const automationScheduleKindSchema = z.enum(['manual', 'interval', 'daily']);
+export type AutomationScheduleKind = z.infer<typeof automationScheduleKindSchema>;
+
+export const automationTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, '时间格式应为 HH:MM');
+
+export const createAutomationSchema = z.object({
+  name: z.string().min(1).max(120),
+  prompt: z.string().min(1).max(50_000),
+  agentId: z.string().min(1).nullable().optional(),
+  modelId: z.string().min(1).nullable().optional(),
+  workspaceId: z.string().min(1).nullable().optional(),
+  scheduleKind: automationScheduleKindSchema.optional().default('manual'),
+  intervalMinutes: z.number().int().min(1).max(10_080).nullable().optional(),
+  dailyTime: automationTimeSchema.nullable().optional(),
+  permissionMode: z.enum(['readonly', 'auto']).optional().default('readonly'),
+  enabled: z.boolean().optional().default(true),
+});
+export type CreateAutomationInput = z.infer<typeof createAutomationSchema>;
+
+export const updateAutomationSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  prompt: z.string().min(1).max(50_000).optional(),
+  agentId: z.string().min(1).nullable().optional(),
+  modelId: z.string().min(1).nullable().optional(),
+  workspaceId: z.string().min(1).nullable().optional(),
+  scheduleKind: automationScheduleKindSchema.optional(),
+  intervalMinutes: z.number().int().min(1).max(10_080).nullable().optional(),
+  dailyTime: automationTimeSchema.nullable().optional(),
+  permissionMode: z.enum(['readonly', 'auto']).optional(),
+  enabled: z.boolean().optional(),
+});
+export type UpdateAutomationInput = z.infer<typeof updateAutomationSchema>;
+
+export const evalAssertionSchema = z.object({
+  type: z.enum(['contains', 'not_contains', 'regex', 'tool_used', 'tool_not_used']),
+  value: z.string().min(1).max(2000),
+});
+export type EvalAssertion = z.infer<typeof evalAssertionSchema>;
+
+export const createEvalSuiteSchema = z.object({
+  name: z.string().min(1).max(120),
+  description: z.string().max(500).optional().default(''),
+});
+export type CreateEvalSuiteInput = z.infer<typeof createEvalSuiteSchema>;
+
+export const updateEvalSuiteSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  description: z.string().max(500).optional(),
+});
+
+export const createEvalCaseSchema = z.object({
+  name: z.string().min(1).max(120),
+  input: z.string().min(1).max(20_000),
+  agentId: z.string().min(1).nullable().optional(),
+  modelId: z.string().min(1).nullable().optional(),
+  workspaceId: z.string().min(1).nullable().optional(),
+  assertions: z.array(evalAssertionSchema).max(20).optional().default([]),
+  enabled: z.boolean().optional().default(true),
+});
+export type CreateEvalCaseInput = z.infer<typeof createEvalCaseSchema>;
+
+export const updateEvalCaseSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  input: z.string().min(1).max(20_000).optional(),
+  agentId: z.string().min(1).nullable().optional(),
+  modelId: z.string().min(1).nullable().optional(),
+  workspaceId: z.string().min(1).nullable().optional(),
+  assertions: z.array(evalAssertionSchema).max(20).optional(),
+  enabled: z.boolean().optional(),
+});
+export type UpdateEvalCaseInput = z.infer<typeof updateEvalCaseSchema>;
+
+export const runEvalSchema = z
+  .object({ modelId: z.string().min(1).nullable().optional() })
+  .optional();
+
+export const replayRunSchema = z
+  .object({
+    modelId: z.string().min(1).nullable().optional(),
+    agentId: z.string().min(1).nullable().optional(),
+  })
+  .optional();
+
+// ---------------------------------------------------------------------------
 // 流式事件（SSE）
 // ---------------------------------------------------------------------------
 
@@ -334,6 +496,19 @@ export type StreamEvent =
       items: Array<{ content: string; status: 'pending' | 'in_progress' | 'done' }>;
     }
   | { type: 'memory'; items: MemoryEventItem[] }
+  | {
+      type: 'subagent';
+      callId: string;
+      tasks: Array<{
+        title: string;
+        ok: boolean;
+        output: string;
+        error?: string;
+        subRunId?: string;
+        durationMs?: number;
+        steps?: number;
+      }>;
+    }
   | { type: 'usage'; promptTokens?: number; completionTokens?: number }
   | {
       type: 'done';
@@ -350,4 +525,4 @@ export type StreamEvent =
 
 export type ApiErrorShape = { error: string; details?: unknown };
 
-export const HARNESS_VERSION = '0.5.0';
+export const HARNESS_VERSION = '0.6.0';
