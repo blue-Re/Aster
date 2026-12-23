@@ -1,0 +1,36 @@
+{
+  "name": "@agent-harness/gateway",
+  "version": "0.5.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "bundle": "esbuild dist/index.js --bundle --platform=node --format=esm --target=node22 --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/bundle.mjs",
+    "start": "node dist/index.js",
+    "test": "node --test dist/__tests__/*.test.js",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@agent-harness/contracts": "workspace:*",
+    "@agent-harness/db": "workspace:*",
+    "@koa/cors": "5.0.0",
+    "@koa/router": "12.0.2",
+    "koa": "2.16.4",
+    "koa-bodyparser": "4.4.1",
+    "mammoth": "1.13.1",
+    "pdf-parse": "1.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/koa": "2.15.4",
+    "@types/koa-bodyparser": "4.3.12",
+    "@types/koa__cors": "5.0.1",
+    "@types/koa__router": "12.0.5",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

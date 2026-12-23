@@ -1,0 +1,384 @@
+import type {
+  Agent,
+  Conversation,
+  ConversationDetail,
+  DiscoveredModel,
+  Health,
+  KnowledgeBase,
+  KnowledgeDocument,
+  KnowledgeEmbeddingStatus,
+  KnowledgeHit,
+  MemoryItem,
+  Model,
+  Run,
+  StreamEvent,
+  ToolInfo,
+  Workspace,
+  WorkspaceTreeEntry,
+} from '../types';
+
+function apiBase(): string {
+  const injected = window.desktopRuntime?.apiBaseUrl;
+  if (injected) return injected.replace(/\/+$/, '');
+  return (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:4000/api';
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    });
+  } catch {
+    throw new Error('无法连接本地网关，请确认 Gateway 已启动（默认 127.0.0.1:4000）');
+  }
+  if (!response.ok) {
+    let message = `请求失败（${response.status}）`;
+    try {
+      const data = await response.json();
+      if (data?.error) message = data.error;
+    } catch {
+      // 保留默认信息
+    }
+    throw new Error(message);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+});
+
+export const api = {
+  health: () => request<Health>('/health'),
+
+  // 模型
+  models: async () => (await request<{ items: Model[] }>('/models')).items,
+  discoverModels: () => request<{ reachable: boolean; items: DiscoveredModel[] }>('/models/discover'),
+  createModel: (payload: Record<string, unknown>) => request<Model>('/models', json('POST', payload)),
+  updateModel: (id: string, payload: Record<string, unknown>) => request<Model>(`/models/${id}`, json('PATCH', payload)),
+  deleteModel: (id: string) => request<void>(`/models/${id}`, json('DELETE')),
+  testModel: (payload: {
+    providerType?: string;
+    modelName?: string;
+    baseUrl?: string | null;
+    apiKey?: string;
+    apiKeyEnv?: string | null;
+    modelId?: string;
+  }) => request<{ ok: boolean; latencyMs?: number; message: string }>('/models/test', json('POST', payload)),
+  discoverRemoteModels: (payload: {
+    baseUrl?: string | null;
+    apiKey?: string;
+    apiKeyEnv?: string | null;
+    modelId?: string;
+  }) =>
+    request<{ reachable: boolean; items: Array<{ id: string }>; message?: string }>(
+      '/models/discover-remote',
+      json('POST', payload),
+    ),
+  modelSecretIds: async () => (await request<{ items: string[] }>('/models/secrets')).items,
+  setModelSecret: (modelId: string, apiKey: string) =>
+    request<{ ok: boolean }>(`/models/${modelId}/secret`, json('PUT', { apiKey })),
+  deleteModelSecret: (modelId: string) => request<void>(`/models/${modelId}/secret`, json('DELETE')),
+
+  // Agent
+  agents: async () => (await request<{ items: Agent[] }>('/agents')).items,
+  agent: (id: string) => request<Agent>(`/agents/${id}`),
+  createAgent: (payload: Record<string, unknown>) => request<Agent>('/agents', json('POST', payload)),
+  updateAgent: (id: string, payload: Record<string, unknown>) => request<Agent>(`/agents/${id}`, json('PATCH', payload)),
+  deleteAgent: (id: string) => request<void>(`/agents/${id}`, json('DELETE')),
+
+  // 会话
+  conversations: async (
+    params: { agentId?: string; includeArchived?: boolean; limit?: number; q?: string } = {},
+  ) => {
+    const search = new URLSearchParams();
+    if (params.agentId) search.set('agentId', params.agentId);
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    if (params.limit) search.set('limit', String(params.limit));
+    if (params.q) search.set('q', params.q);
+    const query = search.toString();
+    return (await request<{ items: Conversation[] }>(`/conversations${query ? `?${query}` : ''}`)).items;
+  },
+  createConversation: (
+    agentId: string,
+    options: { title?: string; modelId?: string | null; workspaceId?: string | null } = {},
+  ) =>
+    request<Conversation>(
+      '/conversations',
+      json('POST', {
+        agentId,
+        ...(options.title ? { title: options.title } : {}),
+        ...(options.modelId !== undefined ? { modelId: options.modelId } : {}),
+        ...(options.workspaceId !== undefined ? { workspaceId: options.workspaceId } : {}),
+      }),
+    ),
+  conversation: (id: string) => request<ConversationDetail>(`/conversations/${id}`),
+  updateConversation: (
+    id: string,
+    payload: {
+      title?: string;
+      archived?: boolean;
+      pinned?: boolean;
+      modelId?: string | null;
+      workspaceId?: string | null;
+      permissionMode?: 'readonly' | 'ask' | 'auto';
+      memoryMode?: 'auto' | 'off';
+      knowledgeBaseIds?: string[] | null;
+      contextWindowOverride?: number | null;
+      allowMemoryToCloud?: boolean;
+      allowKnowledgeToCloud?: boolean;
+    },
+  ) => request<Conversation>(`/conversations/${id}`, json('PATCH', payload)),
+  compactConversation: (id: string) =>
+    request<{ summarized: boolean; upToSeq: number; messageCount: number; summary: string | null }>(
+      `/conversations/${id}/compact`,
+      json('POST'),
+    ),
+  deleteConversation: (id: string) => request<void>(`/conversations/${id}`, json('DELETE')),
+  exportConversation: async (id: string, format: 'markdown' | 'json' = 'markdown') => {
+    const response = await fetch(`${apiBase()}/conversations/${id}/export?format=${format}`);
+    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    return response.text();
+  },
+
+  // 运行
+  runs: async (params: { conversationId?: string; agentId?: string; limit?: number } = {}) => {
+    const search = new URLSearchParams();
+    if (params.conversationId) search.set('conversationId', params.conversationId);
+    if (params.agentId) search.set('agentId', params.agentId);
+    if (params.limit) search.set('limit', String(params.limit));
+    const query = search.toString();
+    return (await request<{ items: Run[] }>(`/runs${query ? `?${query}` : ''}`)).items;
+  },
+  cancelRun: (runId: string) => request<{ cancelled: boolean }>(`/runs/${runId}/cancel`, json('POST')),
+  decideApproval: (runId: string, approvalId: string, decision: string) =>
+    request<{ ok: boolean; decision: string }>(
+      `/runs/${runId}/approvals/${approvalId}`,
+      json('POST', { decision }),
+    ),
+  answerQuestion: (runId: string, questionId: string, answer: string) =>
+    request<{ ok: boolean }>(`/runs/${runId}/questions/${questionId}`, json('POST', { answer })),
+  rollbackRun: (runId: string) =>
+    request<{ ok: boolean; restored: string[] }>(`/runs/${runId}/rollback`, json('POST')),
+  exportRun: async (runId: string, format: 'markdown' | 'json' = 'markdown') => {
+    const response = await fetch(`${apiBase()}/runs/${runId}/export?format=${format}`);
+    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    return response.text();
+  },
+
+  // 记忆
+  memory: async (params: { scope?: string; q?: string; includeArchived?: boolean } = {}) => {
+    const search = new URLSearchParams();
+    if (params.scope) search.set('scope', params.scope);
+    if (params.q) search.set('q', params.q);
+    if (params.includeArchived) search.set('includeArchived', 'true');
+    const query = search.toString();
+    return (await request<{ items: MemoryItem[] }>(`/memory${query ? `?${query}` : ''}`)).items;
+  },
+  addMemory: (payload: { content: string; kind?: string; scope?: string; key?: string; confidence?: number }) =>
+    request<MemoryItem>('/memory', json('POST', payload)),
+  updateMemory: (id: string, payload: Record<string, unknown>) =>
+    request<MemoryItem>(`/memory/${id}`, json('PATCH', payload)),
+  deleteMemory: (id: string) => request<void>(`/memory/${id}`, json('DELETE')),
+  exportMemories: () =>
+    request<{ exportedAt: string; items: MemoryItem[] }>('/memory/export'),
+  memoryDuplicates: async (scope?: string) => {
+    const query = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+    return (
+      await request<{
+        items: Array<{
+          similarity: number;
+          a: { id: string; key: string; content: string; confidence: number };
+          b: { id: string; key: string; content: string; confidence: number };
+        }>;
+      }>(`/memory/duplicates${query}`)
+    ).items;
+  },
+  cleanupMemoryDuplicates: (scope?: string) =>
+    request<{ ok: boolean; archived: number; groups: number }>(
+      '/memory/cleanup-duplicates',
+      json('POST', scope ? { scope } : {}),
+    ),
+  importMemories: (items: unknown[]) =>
+    request<{ ok: boolean; created: number; updated: number; skipped: number }>(
+      '/memory/import',
+      json('POST', { items }),
+    ),
+
+  // 知识库
+  knowledgeBases: async () => (await request<{ items: KnowledgeBase[] }>('/knowledge-bases')).items,
+  createKnowledgeBase: (payload: { name: string; description?: string }) =>
+    request<KnowledgeBase>('/knowledge-bases', json('POST', payload)),
+  deleteKnowledgeBase: (id: string) => request<void>(`/knowledge-bases/${id}`, json('DELETE')),
+  knowledgeDocuments: async (baseId: string) =>
+    (await request<{ items: KnowledgeDocument[] }>(`/knowledge-bases/${baseId}/documents`)).items,
+  createKnowledgeDocument: (baseId: string, payload: { title: string; content: string; source?: string }) =>
+    request<KnowledgeDocument>(`/knowledge-bases/${baseId}/documents`, json('POST', payload)),
+  deleteKnowledgeDocument: (id: string) => request<void>(`/knowledge-documents/${id}`, json('DELETE')),
+  searchKnowledge: async (
+    query: string,
+    options: { baseId?: string; weight?: number } = {},
+  ) => {
+    const search = new URLSearchParams({ q: query });
+    if (options.baseId) search.set('baseId', options.baseId);
+    if (typeof options.weight === 'number') search.set('weight', String(options.weight));
+    return request<{ items: KnowledgeHit[]; embedding?: KnowledgeEmbeddingStatus }>(
+      `/knowledge/search?${search.toString()}`,
+    );
+  },
+  updateKnowledgeDocument: (id: string, payload: { title?: string; content?: string }) =>
+    request<KnowledgeDocument>(`/knowledge-documents/${id}`, json('PATCH', payload)),
+  reindexKnowledgeDocument: (id: string) =>
+    request<KnowledgeDocument>(`/knowledge-documents/${id}/reindex`, json('POST')),
+  createKnowledgeFromUrl: (baseId: string, payload: { url: string; title?: string }) =>
+    request<KnowledgeDocument>(`/knowledge-bases/${baseId}/documents/from-url`, json('POST', payload)),
+  uploadKnowledgeDocument: (baseId: string, filename: string, base64: string) =>
+    request<KnowledgeDocument>(
+      `/knowledge-bases/${baseId}/documents/upload`,
+      json('POST', { filename, base64 }),
+    ),
+  knowledgeEmbeddingSettings: () => request<KnowledgeEmbeddingStatus>('/knowledge/settings'),
+  setKnowledgeEmbeddingSettings: (payload: { modelId: string | null; weight?: number }) =>
+    request<KnowledgeEmbeddingStatus>('/knowledge/settings', json('PUT', payload)),
+
+  // 工具
+  tools: async () => (await request<{ items: ToolInfo[] }>('/tools')).items,
+
+  // 工作区
+  workspaces: async () => (await request<{ items: Workspace[] }>('/workspaces')).items,
+  addWorkspace: (path: string) => request<Workspace>('/workspaces', json('POST', { path })),
+  deleteWorkspace: (id: string) => request<void>(`/workspaces/${id}`, json('DELETE')),
+  createWorktree: (id: string, branch?: string) =>
+    request<Workspace>(`/workspaces/${id}/worktree`, json('POST', branch ? { branch } : {})),
+  workspaceTree: (id: string) =>
+    request<{ id: string; name: string; path: string; entries: WorkspaceTreeEntry[] }>(`/workspaces/${id}/tree`),
+  workspaceFile: (id: string, path: string) =>
+    request<{ path: string; size: number; binary: boolean; truncated?: boolean; content: string }>(
+      `/workspaces/${id}/file?path=${encodeURIComponent(path)}`,
+    ),
+  workspaceGit: (id: string) =>
+    request<{ isRepo: boolean; branch?: string; changedFiles?: string[]; error?: string }>(`/workspaces/${id}/git`),
+  fsList: (path?: string) =>
+    request<{ path: string; parent: string | null; entries: Array<{ name: string; path: string }> }>(
+      `/fs/list${path ? `?path=${encodeURIComponent(path)}` : ''}`,
+    ),
+
+  // 数据与备份
+  backup: () =>
+    request<{ file: string; name: string; size: number; createdAt: string }>('/backup', json('POST')),
+  backups: async () =>
+    (
+      await request<{ items: Array<{ name: string; file: string; size: number; createdAt: string }> }>(
+        '/backups',
+      )
+    ).items,
+  resetAll: () => request<{ ok: boolean }>('/reset', json('POST')),
+  getDataDir: () =>
+    request<{ dataDir: string; bootstrapDataDir: string; settingsFile: string; restartRequired: boolean }>(
+      '/settings/data-dir',
+    ),
+  setDataDir: (dataDir: string) =>
+    request<{ dataDir: string; restartRequired: boolean }>('/settings/data-dir', json('PUT', { dataDir })),
+};
+
+/**
+ * 通用 SSE 消费：POST 到本地网关并逐条回调事件。
+ */
+async function consumeSse(
+  path: string,
+  body: unknown,
+  onEvent: (event: StreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    throw new Error('无法连接本地网关，请确认 Gateway 已启动');
+  }
+
+  if (!response.ok) {
+    let message = `请求失败（${response.status}）`;
+    try {
+      const data = await response.json();
+      if (data?.error) message = data.error;
+    } catch {
+      // 保留默认信息
+    }
+    throw new Error(message);
+  }
+  if (!response.body) throw new Error('网关返回了空响应');
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary !== -1) {
+      const raw = buffer.slice(0, boundary);
+      buffer = buffer.slice(boundary + 2);
+      boundary = buffer.indexOf('\n\n');
+
+      let data = '';
+      for (const line of raw.split('\n')) {
+        if (line.startsWith('data:')) data += line.slice(5).trim();
+      }
+      if (!data) continue;
+      try {
+        onEvent(JSON.parse(data) as StreamEvent);
+      } catch {
+        // 忽略无法解析的事件
+      }
+    }
+  }
+}
+
+/** 发送消息并消费 SSE 流。 */
+export async function streamMessage(
+  conversationId: string,
+  input: string,
+  onEvent: (event: StreamEvent) => void,
+  signal?: AbortSignal,
+  options: { planMode?: boolean } = {},
+): Promise<void> {
+  await consumeSse(
+    `/conversations/${conversationId}/messages`,
+    { input, ...(options.planMode ? { planMode: true } : {}) },
+    onEvent,
+    signal,
+  );
+}
+
+/**
+ * 重跑某条用户消息之后的回复：重新生成 / 编辑后重发 / 失败重试。
+ * 传 input 表示编辑后重发；不传表示用原内容重新生成。
+ */
+export async function rerunMessage(
+  conversationId: string,
+  messageId: string,
+  input: string | undefined,
+  onEvent: (event: StreamEvent) => void,
+  signal?: AbortSignal,
+  options: { planMode?: boolean } = {},
+): Promise<void> {
+  await consumeSse(
+    `/conversations/${conversationId}/messages/${messageId}/rerun`,
+    { ...(input !== undefined ? { input } : {}), ...(options.planMode ? { planMode: true } : {}) },
+    onEvent,
+    signal,
+  );
+}

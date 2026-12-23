@@ -1,0 +1,46 @@
+{
+  "name": "@agent-harness/desktop",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Desktop shell for Agent Harness",
+  "author": "Agent Harness",
+  "main": "src/main.mjs",
+  "scripts": {
+    "dev": "wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron src/main.mjs",
+    "start": "electron src/main.mjs",
+    "package:dir": "electron-builder --dir",
+    "package": "electron-builder"
+  },
+  "devDependencies": {
+    "cross-env": "10.1.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "wait-on": "9.0.3"
+  },
+  "build": {
+    "appId": "com.agentharness.desktop",
+    "productName": "Glass Harness",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../web/dist",
+        "to": "web/dist"
+      },
+      {
+        "from": "../gateway/dist/bundle.mjs",
+        "to": "gateway/bundle.mjs"
+      }
+    ],
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "category": "public.app-category.developer-tools"
+    }
+  }
+}

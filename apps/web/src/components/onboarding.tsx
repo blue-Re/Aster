@@ -1,0 +1,446 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api } from '../api';
+import { Icon } from './icons';
+import { Select } from './select';
+import { ProviderPreset, PROVIDER_PRESETS } from '../lib/providers';
+import { saveModelSecret } from '../lib/secrets';
+import { useAppData } from '../state/app';
+import { getPref } from '../state/prefs';
+import type { DiscoveredModel } from '../types';
+
+type Step = 'source' | 'configure' | 'assistant' | 'done';
+type Source = 'local' | 'cloud' | 'existing';
+
+const STEP_LABELS = ['选择模型来源', '配置模型', '选择助手', '完成'];
+
+export function Onboarding({
+  onDone,
+  onSkip,
+}: {
+  onDone: (result: { agentId: string; modelId: string }) => void;
+  onSkip: () => void;
+}) {
+  const { models, agents, health, refreshModels } = useAppData();
+
+  const [step, setStep] = useState<Step>('source');
+  const [source, setSource] = useState<Source>('cloud');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // 本机 Ollama
+  const [discovered, setDiscovered] = useState<DiscoveredModel[]>([]);
+  const [discovering, setDiscovering] = useState(false);
+  const [localError, setLocalError] = useState('');
+
+  // 云端 API
+  const [presetId, setPresetId] = useState('deepseek');
+  const [name, setName] = useState('DeepSeek');
+  const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com/v1');
+  const [apiKey, setApiKey] = useState('');
+  const [modelName, setModelName] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [discoveringRemote, setDiscoveringRemote] = useState(false);
+  const [remoteModels, setRemoteModels] = useState<string[]>([]);
+  const [remoteMessage, setRemoteMessage] = useState('');
+
+  // 结果
+  const [selectedModelId, setSelectedModelId] = useState('');
+  const [selectedAgentId, setSelectedAgentId] = useState('');
+
+  const preset = PROVIDER_PRESETS.find((item) => item.id === presetId) ?? PROVIDER_PRESETS[0];
+  const cloudPresets = useMemo(() => PROVIDER_PRESETS.filter((item) => item.id !== 'ollama'), []);
+
+  useEffect(() => {
+    if (selectedAgentId) return;
+    const saved = getPref('defaultAgentId');
+    const first = agents.find((item) => item.id === saved) ?? agents[0];
+    if (first) setSelectedAgentId(first.id);
+  }, [agents, selectedAgentId]);
+
+  useEffect(() => {
+    if (source === 'local' && step === 'configure') {
+      setDiscovering(true);
+      setLocalError('');
+      api
+        .discoverModels()
+        .then((result) => {
+          setDiscovered(result.items);
+          if (!result.reachable) setLocalError('没有检测到本机 Ollama。确认已启动，或改为连接云端 API。');
+        })
+        .catch((reason: any) => setLocalError(reason?.message ?? '探测 Ollama 失败'))
+        .finally(() => setDiscovering(false));
+    }
+  }, [source, step]);
+
+  const chooseSource = (next: Source) => {
+    setSource(next);
+    setError('');
+    if (next === 'existing') {
+      const preferred = getPref('defaultModelId');
+      const picked = models.find((item) => item.id === preferred) ?? models[0];
+      if (picked) setSelectedModelId(picked.id);
+      setStep('assistant');
+      return;
+    }
+    setStep('configure');
+  };
+
+  const choosePreset = (id: string) => {
+    setPresetId(id);
+    const next = PROVIDER_PRESETS.find((item) => item.id === id);
+    if (!next) return;
+    setBaseUrl(next.baseUrl);
+    setName((current) => (!current || current === preset.label ? next.label : current));
+    setTestResult(null);
+    setRemoteModels([]);
+    setRemoteMessage('');
+    if (next.id === 'custom' && name === preset.label) setName('');
+  };
+
+  const useDiscovered = async (item: DiscoveredModel) => {
+    setBusy(true);
+    setError('');
+    try {
+      const existing = models.find(
+        (model) => model.modelName === item.id && (model.baseUrl ?? '').includes('11434'),
+      );
+      if (existing) {
+        setSelectedModelId(existing.id);
+      } else {
+        const created = await api.createModel({
+          name: `Ollama · ${item.id}`,
+          providerType: 'openai_compatible',
+          modelName: item.id,
+          baseUrl: 'http://127.0.0.1:11434/v1',
+          apiKeyEnv: null,
+          contextWindow: item.contextWindow ?? 16384,
+          maxOutputTokens: 2048,
+          temperature: 0.3,
+          description: '',
+          capabilities: ['tools'],
+        });
+        await refreshModels();
+        setSelectedModelId(created.id);
+      }
+      setStep('assistant');
+    } catch (reason: any) {
+      setError(reason?.message ?? '保存模型失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const testCloud = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const result = await api.testModel({
+        providerType: 'openai_compatible',
+        modelName: modelName.trim(),
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim() || undefined,
+      });
+      setTestResult({ ok: result.ok, message: result.message });
+    } catch (reason: any) {
+      setTestResult({ ok: false, message: reason?.message ?? '测试失败' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const discoverCloud = async () => {
+    setDiscoveringRemote(true);
+    setRemoteMessage('');
+    setRemoteModels([]);
+    try {
+      const result = await api.discoverRemoteModels({
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim() || undefined,
+      });
+      if (result.reachable) {
+        setRemoteModels(result.items.map((item) => item.id));
+        if (result.items.length === 0) setRemoteMessage('服务商没有返回可用模型，请手动填写');
+      } else {
+        setRemoteMessage(result.message ?? '无法获取模型列表，请手动填写');
+      }
+    } catch (reason: any) {
+      setRemoteMessage(reason?.message ?? '无法获取模型列表');
+    } finally {
+      setDiscoveringRemote(false);
+    }
+  };
+
+  const saveCloud = async () => {
+    if (!name.trim() || !modelName.trim() || !baseUrl.trim()) {
+      setError('请填写显示名称、模型名称和 Base URL');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const created = await api.createModel({
+        name: name.trim(),
+        providerType: 'openai_compatible',
+        modelName: modelName.trim(),
+        baseUrl: baseUrl.trim(),
+        apiKeyEnv: null,
+        contextWindow: 32768,
+        maxOutputTokens: 2048,
+        temperature: 0.3,
+        description: '',
+        capabilities: ['tools'],
+      });
+      if (apiKey.trim()) await saveModelSecret(created.id, apiKey.trim());
+      await refreshModels();
+      setSelectedModelId(created.id);
+      setStep('assistant');
+    } catch (reason: any) {
+      setError(reason?.message ?? '保存模型失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stepIndex = STEP_LABELS.indexOf(
+    step === 'source' ? '选择模型来源' : step === 'configure' ? '配置模型' : step === 'assistant' ? '选择助手' : '完成',
+  );
+  const selectedModel = models.find((item) => item.id === selectedModelId) ?? null;
+  const selectedAgent = agents.find((item) => item.id === selectedAgentId) ?? null;
+
+  return (
+    <div className="onboarding-overlay">
+      <div className="onboarding-card">
+        <div className="onboarding-head">
+          <div className="brand-mark">GH</div>
+          <div>
+            <h1>欢迎使用 Glass Harness</h1>
+            <p>一分钟接入一个模型，就可以开始了。</p>
+          </div>
+        </div>
+
+        <div className="onboarding-steps">
+          {STEP_LABELS.map((label, index) => (
+            <div
+              key={label}
+              className={`onboarding-step ${index === stepIndex ? 'active' : ''} ${index < stepIndex ? 'done' : ''}`}
+            >
+              <span className="onboarding-step-index">{index < stepIndex ? '✓' : index + 1}</span>
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="onboarding-body">
+          {error && <div className="error-banner onboarding-error">{error}</div>}
+
+          {step === 'source' && (
+            <div className="onboarding-source">
+              <button className="onboarding-option" onClick={() => chooseSource('cloud')}>
+                <span className="onboarding-option-icon">
+                  <Icon name="model" size={20} />
+                </span>
+                <span className="onboarding-option-main">
+                  <strong>连接云端 API</strong>
+                  <span>DeepSeek、OpenAI、OpenRouter、硅基流动… 填入 API Key 即可</span>
+                </span>
+                <Icon name="chevron" size={14} />
+              </button>
+              <button className="onboarding-option" onClick={() => chooseSource('local')}>
+                <span className="onboarding-option-icon">
+                  <Icon name="spark" size={20} />
+                </span>
+                <span className="onboarding-option-main">
+                  <strong>使用本机 Ollama</strong>
+                  <span>{health?.ollama.reachable ? '已检测到本机 Ollama，自动发现已下载模型' : '自动发现本机 Ollama 里已下载的模型'}</span>
+                </span>
+                <Icon name="chevron" size={14} />
+              </button>
+              {models.length > 0 && (
+                <button className="link-btn onboarding-existing" onClick={() => chooseSource('existing')}>
+                  已有模型，直接使用 →
+                </button>
+              )}
+            </div>
+          )}
+
+          {step === 'configure' && source === 'local' && (
+            <div className="onboarding-configure">
+              <p className="onboarding-tip">选择一个 Ollama 里已下载的模型：</p>
+              {discovering ? (
+                <div className="empty-state">正在探测本机 Ollama…</div>
+              ) : discovered.length > 0 ? (
+                <div className="discovered-list">
+                  {discovered.map((item) => (
+                    <button
+                      key={item.id}
+                      className="discovered-item"
+                      disabled={busy}
+                      onClick={() => void useDiscovered(item)}
+                    >
+                      <span className="discovered-name">{item.id}</span>
+                      <span className="discovered-meta">
+                        {item.size ? `${(item.size / 1024 / 1024 / 1024).toFixed(1)} GB` : '本地'}
+                        {item.contextWindow ? ` · ${item.contextWindow} ctx` : ''}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">{localError || 'Ollama 在线，但没有已下载的模型（先 ollama pull）。'}</div>
+              )}
+              <div className="onboarding-actions">
+                <button className="link-btn" onClick={() => setStep('source')}>
+                  ← 返回
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => chooseSource('cloud')}>
+                  改为连接云端 API
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 'configure' && source === 'cloud' && (
+            <div className="onboarding-configure">
+              <div className="form-grid">
+                <label className="field">
+                  <span>服务商</span>
+                  <Select
+                    value={presetId}
+                    options={cloudPresets.map((item) => ({ value: item.id, label: item.label }))}
+                    onChange={choosePreset}
+                    ariaLabel="服务商"
+                    variant="field"
+                  />
+                </label>
+                <label className="field">
+                  <span>显示名称</span>
+                  <input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 DeepSeek" />
+                </label>
+                <label className="field">
+                  <span>模型名称</span>
+                  <input
+                    value={modelName}
+                    onChange={(event) => setModelName(event.target.value)}
+                    placeholder={preset.modelHint}
+                  />
+                </label>
+                <label className="field">
+                  <span>API Key（保存到系统钥匙串）</span>
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                    placeholder="sk-…"
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="field span-2">
+                  <span>Base URL</span>
+                  <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+                </label>
+              </div>
+              <div className="onboarding-actions">
+                <button className="link-btn" onClick={() => setStep('source')}>
+                  ← 返回
+                </button>
+                <span className="grow" />
+                <button className="btn btn-ghost btn-sm" onClick={() => void discoverCloud()} disabled={discoveringRemote}>
+                  {discoveringRemote ? '拉取中…' : '拉取模型列表'}
+                </button>
+                <button className="btn btn-ghost btn-sm" onClick={() => void testCloud()} disabled={testing}>
+                  {testing ? '测试中…' : '测试连接'}
+                </button>
+                <button className="btn btn-primary btn-sm" onClick={() => void saveCloud()} disabled={busy}>
+                  保存并继续
+                </button>
+              </div>
+              {remoteMessage && <div className="field-hint">{remoteMessage}</div>}
+              {remoteModels.length > 0 && (
+                <div className="discovered-list">
+                  {remoteModels.slice(0, 30).map((id) => (
+                    <button
+                      key={id}
+                      className={`discovered-item ${modelName === id ? 'selected' : ''}`}
+                      onClick={() => setModelName(id)}
+                    >
+                      <span className="discovered-name">{id}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {testResult && (
+                <div className={`test-result ${testResult.ok ? 'ok' : 'fail'}`}>{testResult.message}</div>
+              )}
+            </div>
+          )}
+
+          {step === 'assistant' && (
+            <div className="onboarding-assistant">
+              <p className="onboarding-tip">新对话默认使用哪个助手？</p>
+              <div className="onboarding-agents">
+                {agents.map((agent) => (
+                  <button
+                    key={agent.id}
+                    className={`onboarding-agent ${selectedAgentId === agent.id ? 'active' : ''}`}
+                    onClick={() => setSelectedAgentId(agent.id)}
+                  >
+                    <span className="onboarding-agent-avatar">{agent.name.slice(0, 1)}</span>
+                    <span className="onboarding-agent-main">
+                      <strong>{agent.name}</strong>
+                      <span>{agent.description || '通用助手'}</span>
+                    </span>
+                    {selectedAgentId === agent.id && <Icon name="check" size={16} />}
+                  </button>
+                ))}
+                {agents.length === 0 && <div className="empty-state">还没有助手，稍后可在 设置 → 助手 中创建。</div>}
+              </div>
+              <div className="onboarding-actions">
+                <button
+                  className="link-btn"
+                  onClick={() => setStep(models.length > 0 ? 'source' : 'configure')}
+                >
+                  ← 返回
+                </button>
+                <span className="grow" />
+                <button className="btn btn-primary btn-sm" disabled={!selectedAgentId} onClick={() => setStep('done')}>
+                  下一步
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 'done' && (
+            <div className="onboarding-done">
+              <div className="welcome-mark">
+                <Icon name="check" size={22} />
+              </div>
+              <h2>准备好了</h2>
+              <p>
+                默认模型：<strong>{selectedModel?.name ?? '沿用助手默认模型'}</strong>
+                {selectedAgent ? (
+                  <>
+                    {' '}
+                    · 默认助手：<strong>{selectedAgent.name}</strong>
+                  </>
+                ) : null}
+              </p>
+              <button
+                className="btn btn-primary"
+                onClick={() => onDone({ agentId: selectedAgentId, modelId: selectedModelId })}
+              >
+                开始对话
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="onboarding-foot">
+          <button className="link-btn" onClick={onSkip}>
+            跳过，稍后设置
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

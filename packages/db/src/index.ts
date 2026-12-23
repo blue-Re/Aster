@@ -1,0 +1,471 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export type HarnessDb = DatabaseSync;
+
+type Migration = { version: number; name: string; sql: string };
+
+const MIGRATIONS: Migration[] = [
+  {
+    version: 1,
+    name: 'initial-schema',
+    sql: `
+      CREATE TABLE models (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT 'openai_compatible',
+        model_name TEXT NOT NULL,
+        base_url TEXT,
+        api_key_env TEXT,
+        context_window INTEGER NOT NULL DEFAULT 16384,
+        max_output_tokens INTEGER NOT NULL DEFAULT 2048,
+        temperature REAL NOT NULL DEFAULT 0.3,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE agents (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        system_prompt TEXT NOT NULL,
+        max_steps INTEGER NOT NULL DEFAULT 8,
+        model_id TEXT NOT NULL REFERENCES models(id) ON DELETE RESTRICT,
+        tool_names TEXT NOT NULL DEFAULT '[]',
+        memory_scope TEXT NOT NULL DEFAULT 'default',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        title TEXT NOT NULL DEFAULT '新对话',
+        summary TEXT,
+        summary_until_seq INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_conversations_agent ON conversations(agent_id, updated_at);
+
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        tool_calls TEXT,
+        tool_call_id TEXT,
+        name TEXT,
+        run_id TEXT,
+        tokens INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE (conversation_id, seq)
+      );
+      CREATE INDEX idx_messages_run ON messages(run_id);
+
+      CREATE TABLE runs (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+        agent_id TEXT,
+        model_id TEXT,
+        status TEXT NOT NULL DEFAULT 'running',
+        input TEXT NOT NULL,
+        output TEXT,
+        error TEXT,
+        steps TEXT NOT NULL DEFAULT '[]',
+        usage TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_runs_conversation ON runs(conversation_id, created_at);
+      CREATE INDEX idx_runs_created ON runs(created_at);
+
+      CREATE TABLE memories (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL DEFAULT 'default',
+        key TEXT NOT NULL,
+        content TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'fact',
+        confidence REAL NOT NULL DEFAULT 0.8,
+        source TEXT NOT NULL DEFAULT 'manual',
+        status TEXT NOT NULL DEFAULT 'active',
+        use_count INTEGER NOT NULL DEFAULT 0,
+        last_used_at TEXT,
+        metadata TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (scope, key)
+      );
+      CREATE INDEX idx_memories_scope_status ON memories(scope, status);
+
+      CREATE TABLE knowledge_bases (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE knowledge_documents (
+        id TEXT PRIMARY KEY,
+        knowledge_base_id TEXT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_knowledge_documents_base ON knowledge_documents(knowledge_base_id);
+
+      CREATE TABLE knowledge_chunks (
+        id TEXT PRIMARY KEY,
+        document_id TEXT NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        tokens INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE (document_id, chunk_index)
+      );
+    `,
+  },
+  {
+    version: 2,
+    name: 'conversation-model-and-pin',
+    sql: `
+      ALTER TABLE conversations ADD COLUMN model_id TEXT REFERENCES models(id) ON DELETE SET NULL;
+      ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX idx_conversations_pinned ON conversations(pinned, updated_at);
+    `,
+  },
+  {
+    version: 3,
+    name: 'model-capabilities',
+    sql: `
+      ALTER TABLE models ADD COLUMN capabilities TEXT NOT NULL DEFAULT '["tools"]';
+    `,
+  },
+  {
+    version: 4,
+    name: 'workspace-tools-approvals',
+    sql: `
+      CREATE TABLE workspaces (
+        id TEXT PRIMARY KEY,
+        path TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT NOT NULL
+      );
+
+      ALTER TABLE conversations ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL;
+      ALTER TABLE conversations ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'ask';
+
+      CREATE TABLE file_changes (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        path TEXT NOT NULL,
+        abs_path TEXT NOT NULL,
+        change_type TEXT NOT NULL,
+        before_content TEXT,
+        after_content TEXT,
+        diff TEXT NOT NULL DEFAULT '',
+        added INTEGER NOT NULL DEFAULT 0,
+        removed INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_file_changes_run ON file_changes(run_id);
+
+      CREATE TABLE approval_rules (
+        key TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        conversation_id TEXT,
+        workspace_id TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE approvals (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        call_id TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        arguments TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        risk TEXT NOT NULL DEFAULT 'low',
+        decision TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL,
+        decided_at TEXT
+      );
+      CREATE INDEX idx_approvals_run ON approvals(run_id);
+    `,
+  },
+  {
+    version: 5,
+    name: 'default-agent-workspace-tools',
+    sql: `
+      UPDATE agents
+      SET tool_names = '["calculator","current_time","list_dir","glob","grep","read_file","write_file","edit_file","apply_patch","run_command","ask_user_question","todo_write"]'
+      WHERE id = 'agent_glass_assistant'
+        AND tool_names IN ('["calculator","current_time"]', '["calculator", "current_time"]');
+    `,
+  },
+  {
+    version: 6,
+    name: 'default-agent-web-and-image-tools',
+    sql: `
+      UPDATE agents
+      SET tool_names = '["calculator","current_time","list_dir","glob","grep","read_file","write_file","edit_file","apply_patch","read_image","run_command","web_search","web_fetch","ask_user_question","todo_write"]'
+      WHERE id = 'agent_glass_assistant'
+        AND tool_names NOT LIKE '%web_search%';
+    `,
+  },
+  {
+    version: 7,
+    name: 'conversation-memory-mode',
+    sql: `
+      ALTER TABLE conversations ADD COLUMN memory_mode TEXT NOT NULL DEFAULT 'auto';
+    `,
+  },
+  {
+    version: 8,
+    name: 'knowledge-v2-memory-v3-context',
+    sql: `
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      ALTER TABLE knowledge_chunks ADD COLUMN embedding TEXT;
+      ALTER TABLE knowledge_documents ADD COLUMN index_status TEXT NOT NULL DEFAULT 'ready';
+      ALTER TABLE knowledge_documents ADD COLUMN index_error TEXT;
+
+      ALTER TABLE agents ADD COLUMN knowledge_base_ids TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE conversations ADD COLUMN knowledge_base_ids TEXT;
+      ALTER TABLE conversations ADD COLUMN context_window_override INTEGER;
+      ALTER TABLE conversations ADD COLUMN allow_memory_to_cloud INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE conversations ADD COLUMN allow_knowledge_to_cloud INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
+];
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function migrate(db: HarnessDb): number {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  const applied = new Set<number>(
+    (db.prepare('SELECT version FROM schema_migrations').all() as Array<{ version: number }>).map(
+      (row) => row.version,
+    ),
+  );
+
+  let count = 0;
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.version)) continue;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(migration.sql);
+      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+        migration.version,
+        migration.name,
+        nowIso(),
+      );
+      db.exec('COMMIT');
+      count += 1;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  return count;
+}
+
+function seed(db: HarnessDb): void {
+  const existing = db.prepare('SELECT COUNT(*) AS count FROM models').get() as { count: number };
+  if (existing.count > 0) return;
+
+  const now = nowIso();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(
+      `INSERT INTO models (id, name, description, provider, model_name, base_url, api_key_env, context_window, max_output_tokens, temperature, enabled, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      'model_ollama_qwen25_3b',
+      'Ollama · Qwen 2.5 3B',
+      '本机 Ollama 的 Qwen 2.5 3B，适合本地交互和工具调用',
+      'openai_compatible',
+      'qwen2.5:3b',
+      'http://127.0.0.1:11434/v1',
+      null,
+      32768,
+      2048,
+      0.3,
+      1,
+      now,
+      now,
+    );
+
+    db.prepare(
+      `INSERT INTO agents (id, name, description, system_prompt, max_steps, model_id, tool_names, memory_scope, enabled, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      'agent_glass_assistant',
+      'Glass Assistant',
+      '默认通用助手：带记忆召回、知识库检索和基础工具',
+      [
+        '你是 Glass Assistant，运行在本地 Agent Harness 中。',
+        '回答要清晰、准确、实用。需要计算或获取时间时使用提供的工具。',
+        '如果上下文中提供了长期记忆或知识库内容，仅在相关时自然使用它们，不要生硬复述。',
+      ].join('\n'),
+      8,
+      'model_ollama_qwen25_3b',
+      JSON.stringify([
+        'calculator',
+        'current_time',
+        'list_dir',
+        'glob',
+        'grep',
+        'read_file',
+        'write_file',
+        'edit_file',
+        'apply_patch',
+        'read_image',
+        'run_command',
+        'web_search',
+        'web_fetch',
+        'ask_user_question',
+        'todo_write',
+      ]),
+      'default',
+      1,
+      now,
+      now,
+    );
+
+    db.prepare(
+      'INSERT INTO knowledge_bases (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    ).run('kb_getting_started', 'Getting Started', '这个 Harness 的使用说明', now, now);
+
+    db.prepare(
+      `INSERT INTO knowledge_documents (id, knowledge_base_id, title, content, source, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      'doc_harness_guide',
+      'kb_getting_started',
+      'Agent Harness 使用说明',
+      [
+        'Agent Harness 是一个本地优先的桌面 Agent 工作台。',
+        '核心概念：模型（Model）定义推理后端，Agent 是一套模型 + 系统提示词 + 工具 + 记忆范围的运行配置，对话（Conversation）保存完整消息历史，每次回复由一次运行（Run）执行并记录轨迹。',
+        '上下文管理：Harness 会按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配预算。历史过长时会自动把较早的消息压缩为滚动摘要，工具结果过大时会被裁剪。',
+        '记忆：对话结束后，Harness 会从对话中提炼值得长期保留的偏好、身份和工作上下文，存为记忆并在之后相关的对话中召回。你可以在记忆页手动添加、编辑或删除记忆。',
+        '知识库：把文档加入知识库后，Harness 会自动切块并在对话时按相关性召回。',
+        '模型：支持任何 OpenAI-compatible 服务，例如本机 Ollama、LM Studio、llama.cpp、vLLM 或远端 API。在模型页填写 Base URL 和模型名即可。',
+      ].join('\n'),
+      'seed',
+      now,
+      now,
+    );
+
+    const chunks: Array<[string, string]> = [
+      [
+        'Agent Harness 是一个本地优先的桌面 Agent 工作台。核心概念：模型定义推理后端，Agent 是模型 + 系统提示词 + 工具 + 记忆范围的运行配置，对话保存完整消息历史，每次回复由一次运行执行并记录轨迹。',
+        '',
+      ],
+      [
+        '上下文管理：Harness 按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配预算。历史过长时会自动把较早的消息压缩为滚动摘要，工具结果过大时会被裁剪。',
+        '',
+      ],
+      [
+        '记忆：对话结束后会提炼值得长期保留的偏好、身份和工作上下文，存为记忆并在之后相关的对话中召回。可以在记忆页手动添加、编辑或删除。知识库：文档会自动切块并按相关性召回。',
+        '',
+      ],
+    ];
+    chunks.forEach(([content], index) => {
+      db.prepare(
+        'INSERT INTO knowledge_chunks (id, document_id, chunk_index, content, tokens, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(`chunk_harness_guide_${index}`, 'doc_harness_guide', index, content, Math.ceil(content.length / 2), now);
+    });
+
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export type OpenDatabaseOptions = {
+  /** 是否在空库上写入种子数据（默认 true）。测试可关闭。 */
+  seed?: boolean;
+};
+
+export function openDatabase(filePath: string, options: OpenDatabaseOptions = {}): HarnessDb {
+  if (filePath !== ':memory:') {
+    mkdirSync(dirname(filePath), { recursive: true });
+  }
+  const db = new DatabaseSync(filePath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  migrate(db);
+  if (options.seed !== false) {
+    seed(db);
+  }
+  return db;
+}
+
+/** 在事务中执行 fn，出错回滚。 */
+export function inTransaction<T>(db: HarnessDb, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** 清空业务数据并重新写入种子（用于「重置数据」）。保留 schema 与迁移记录。 */
+export function resetDatabase(db: HarnessDb): void {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`
+      DELETE FROM messages;
+      DELETE FROM approvals;
+      DELETE FROM file_changes;
+      DELETE FROM approval_rules;
+      DELETE FROM runs;
+      DELETE FROM conversations;
+      DELETE FROM workspaces;
+      DELETE FROM memories;
+      DELETE FROM knowledge_chunks;
+      DELETE FROM knowledge_documents;
+      DELETE FROM knowledge_bases;
+      DELETE FROM agents;
+      DELETE FROM models;
+      DELETE FROM settings;
+    `);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+  seed(db);
+}

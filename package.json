@@ -1,0 +1,29 @@
+{
+  "name": "agent-harness",
+  "version": "0.5.0",
+  "private": true,
+  "description": "A local-first agent harness for models, tools, memory and RAG",
+  "packageManager": "pnpm@11.28.5",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm build:packages && concurrently -k -n GATEWAY,WEB,DESKTOP -c cyan,green,yellow \"pnpm dev:gateway\" \"pnpm dev:web\" \"pnpm dev:desktop\"",
+    "dev:gateway": "pnpm --filter @agent-harness/gateway dev",
+    "dev:web": "pnpm --filter @agent-harness/web dev",
+    "dev:desktop": "pnpm --filter @agent-harness/desktop dev",
+    "build": "pnpm build:packages && pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway bundle && pnpm --filter @agent-harness/web build",
+    "build:packages": "pnpm --filter @agent-harness/contracts build && pnpm --filter @agent-harness/db build",
+    "test": "pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway test",
+    "lint": "pnpm -r --if-present lint",
+    "start:gateway": "pnpm --filter @agent-harness/gateway start",
+    "package": "pnpm build && pnpm --filter @agent-harness/desktop package:dir",
+    "clean": "pnpm -r exec rm -rf dist 2>/dev/null || true"
+  },
+  "devDependencies": {
+    "concurrently": "10.1.0",
+    "cross-env": "10.1.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

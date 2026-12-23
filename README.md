@@ -1,0 +1,87 @@
+# Agent Harness（Glass Harness）
+
+一个本地优先的桌面 Agent 工作台：流式多轮对话、工具调用循环、上下文预算与自动摘要压缩、记忆提炼与召回、知识库检索，全部运行在一个 Node 进程里，数据落在本机 SQLite。
+
+## 当前能力（v0.5）
+
+- **真实的多轮对话**：会话（Conversation）→ 消息（Message）→ 运行（Run）三级模型；模型能看到完整历史，包括此前轮次的工具调用与结果。
+- **流式输出**：网关通过 SSE 逐 token 推送，Web 端流式渲染 Markdown（自有安全渲染器），支持中途停止（取消运行并保存已生成的部分）。
+- **上下文管理**：按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配 token 预算；历史超预算时自动把早期消息压缩成滚动摘要（模型摘要，失败时降级截断）；工具结果过长时裁剪，工具循环中途仍有预算保护（先打桩旧工具结果、再整组丢弃，保持 tool_call 配对完整）。
+- **工具循环**：OpenAI-compatible function calling；参数 JSON Schema 校验、超时、取消传播；内置 calculator / current_time，以及工作区工具：`list_dir` `glob` `grep` `read_file` `write_file` `edit_file` `apply_patch` `read_image` `run_command` `web_search` `web_fetch` `ask_user_question` `todo_write`。
+- **工作区**：每个对话可绑定一个本地目录（目录浏览器 + 最近工作区）；文件树 / 过滤 / 预览 / Git 分支与变更；路径边界 + 符号链接检查，越界需审批。
+- **权限与审批**：只读 / 每步询问 / 自动 三种权限模式；macOS `sandbox-exec` 限制命令写入范围；写文件与命令执行前弹出审批卡（允许一次 / 本会话 / 本工作区 / 始终允许 / 拒绝）；危险命令强制确认；审批记录写入 run trace。
+- **改动与回滚**：每次写文件记录 before/after 与 unified diff；文件面板支持 Git 分支 / 变更 / 新建工作树 / 「在文件夹中显示」；变更文件汇总条 + 一键回滚（逐字节恢复）；run trace 可导出 Markdown / JSON。
+- **计划与任务**：计划模式（只出计划不调用工具 → 「按计划执行」）；`todo_write` 任务清单；`ask_user_question` 向用户提问；`@` 引用文件 / 目录 / 会话；手动压缩上下文（compact）。
+- **记忆 v2**：对话结束后由模型提炼（规则兜底）值得长期保留的偏好/身份/工作上下文/长期要求；写入前做近重复检测与置信度保护；支持归档旧记忆；召回用 BM25 + 中文 bigram 分词 + 新鲜度与使用频率加成，注入上下文受 token 预算约束；记忆页可手动增删改查、搜索、归档。
+- **知识库**：段落感知的递归切块（带重叠）、BM25 中文检索、文档管理与检索测试。
+- **模型接入（本地 + 云端）**：任何 OpenAI-compatible 服务（Ollama、LM Studio、llama.cpp、vLLM、DeepSeek、OpenAI、OpenRouter、硅基流动等）。服务商预设、自定义配置、模型能力标签（tools / vision / reasoning）、一键连接测试、云端 `/models` 拉取；对话内切换模型。
+- **密钥安全**：云端 API Key 通过 Electron `safeStorage`（OS Keychain）加密保存，或引用环境变量（`apiKeyEnv`）；数据库与日志不落明文。
+- **产品化体验**：对话优先工作台（会话分组 / 搜索（标题 + 内容）/ 置顶 / 归档 / 重命名）、重新生成 / 编辑后重发 / 失败重试、上下文小环、运行详情折叠、首次启动引导、`⌘K` 命令面板；单会话导出 Markdown / JSON、SQLite 备份（VACUUM INTO）、数据目录设置、重置数据。
+- **记忆 v3**：作用域（全局 / 工作区 / 助手）多范围召回与筛选、单对话自动记忆开关、来源对话链接、近重复检测 + 一键清理、导出 / 导入、云端模型隐私开关。
+- **知识库 v2**：文件上传（md / txt / html / json / csv / pdf / docx，可拖拽）、URL 导入、索引状态与重新索引、Embedding 接入（OpenAI-compatible / Ollama）、BM25 + 向量混合检索（权重可调）、引用 `[n]` 溯源、按助手 / 会话挂载知识库。
+- **上下文管理**：上下文详情浮层（各类 token 占比）、当前摘要查看、手动压缩、窗口覆盖、云端记忆/知识开关、`@kb:` / `@memory:` 引用。
+- **持久化**：Node 内置 `node:sqlite`（WAL），进程内版本化迁移，首次启动自动种子数据；重启不丢。
+- **桌面端**：Electron 打包运行时用 `utilityProcess` 托管内置 gateway（动态端口 + 健康检查 + 日志），preload 注入 API 地址；单实例锁。
+- **测试**：`node --test` 单元测试（tokenizer / BM25 / 切块 / 计算器 / 上下文装配 / 记忆规则 / 路径边界 / 工具策略 / diff+patch）+ 假 OpenAI-compatible 服务器的端到端集成测试（多轮、工具、记忆、压缩、取消、故障、工作区读→改→跑→审批→回滚、只读拒写、todo / ask_user_question），共 40 个。
+
+## 启动
+
+要求 Node >= 24（使用内置 `node:sqlite`）。
+
+```bash
+cd agent-harness
+pnpm install
+pnpm dev          # gateway + web + electron 一起启动
+```
+
+首次打开默认模型指向本机 Ollama 的 `qwen2.5:3b`（`http://127.0.0.1:11434/v1`）。在「设置 → 模型」可以添加任何 OpenAI-compatible 服务；Ollama 在线时会自动发现本机模型并读取真实上下文长度。要让它真正操作文件，在对话顶部「选择工作区」指向一个本地目录，并在「设置 → 助手」里启用需要的工具。
+
+数据默认保存在 `~/.agent-harness/harness.db`（可用 `HARNESS_DATA_DIR` 覆盖；打包后的桌面端使用系统应用数据目录）。
+
+常用命令：
+
+```bash
+pnpm dev                # 开发：gateway(4000) + web(5173) + electron
+pnpm build              # 构建 contracts/db/gateway(bundle)/web
+pnpm test               # 编译并运行网关全部测试
+pnpm package            # 构建并打包 macOS .app（electron-builder --dir）
+```
+
+只跑后端：
+
+```bash
+pnpm build:packages
+pnpm dev:gateway        # http://127.0.0.1:4000/api/health
+```
+
+## 目录
+
+```text
+apps/gateway         Koa 2 网关：Agent 运行时、上下文管理、记忆、检索、SSE API
+apps/web             React 工作台：对话 / 资料（知识库 · 记忆）/ 设置（模型 · 助手 · 工具 · 数据与备份）
+apps/desktop         Electron 主进程与 preload（打包时托管 gateway）
+packages/contracts   前后端共享的 Zod 合约与流式事件类型
+packages/db          node:sqlite 封装、schema 迁移（v1–v3）与种子数据
+docs                 架构说明
+```
+
+## 关键 API
+
+- `POST /api/conversations/:id/messages` → SSE：`run_started`、`context`、`message_delta`、`tool_call`、`tool_result`、`usage`、`memory`、`done`、`error`
+- `POST /api/runs/:id/cancel` 取消运行
+- `GET/POST/PATCH/DELETE /api/memories`、`/api/knowledge-bases`、`/api/models`、`/api/agents`、`/api/conversations` 等资源化接口
+- `GET /api/health` 运行时状态（版本、存储位置、Ollama 探测、数据统计）
+- `POST /api/models/test`、`POST /api/models/discover-remote`、`PUT/DELETE /api/models/:id/secret` 模型连接测试 / 发现 / 密钥
+- `POST /api/conversations/:id/messages/:messageId/rerun` 重新生成 / 编辑后重发 / 重试
+- `GET /api/conversations?q=` 会话搜索（标题 + 内容）；`GET /api/conversations/:id/export?format=markdown|json` 导出
+- `POST /api/backup`、`GET /api/backups`、`POST /api/reset`、`GET/PUT /api/settings/data-dir` 备份 / 重置 / 数据目录
+- `GET/POST/DELETE /api/workspaces`、`GET /api/workspaces/:id/tree|file|git`、`GET /api/fs/list` 工作区与文件浏览
+- `POST /api/runs/:id/approvals/:approvalId`、`POST /api/runs/:id/questions/:questionId` 审批 / 回答问题
+- `POST /api/runs/:id/rollback`、`GET /api/runs/:id/export?format=markdown|json` 回滚 / 导出 trace
+- `POST /api/conversations/:id/compact` 手动压缩上下文
+
+更细的运行时设计见 [docs/architecture.md](docs/architecture.md)。
+
+产品迭代与一期验收记录见 [docs/product-roadmap.md](docs/product-roadmap.md)；记忆与知识库设计见 [docs/memory-knowledge-design.md](docs/memory-knowledge-design.md)；版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+产品迭代规划与功能清单见 [docs/product-roadmap.md](docs/product-roadmap.md)。

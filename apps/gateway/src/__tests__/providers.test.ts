@@ -1,0 +1,183 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { FakeModelServer, type Intent } from './helpers/fake-model-server.js';
+import { OpenAICompatibleProvider, normalizeBaseUrl } from '../providers/openai-compatible.js';
+import { ProviderError } from '../runtime/errors.js';
+
+function providerFor(fake: FakeModelServer): OpenAICompatibleProvider {
+  return new OpenAICompatibleProvider({
+    providerType: 'openai_compatible',
+    modelName: 'fake-chat',
+    baseUrl: fake.baseUrl,
+    apiKeyEnv: null,
+  });
+}
+
+const baseRequest = {
+  model: 'fake-chat',
+  messages: [{ role: 'user' as const, content: '你好' }],
+};
+
+test('normalizeBaseUrl：补全 /v1，幂等', () => {
+  assert.equal(normalizeBaseUrl('http://127.0.0.1:11434'), 'http://127.0.0.1:11434/v1');
+  assert.equal(normalizeBaseUrl('http://127.0.0.1:11434/v1'), 'http://127.0.0.1:11434/v1');
+  assert.equal(normalizeBaseUrl('http://127.0.0.1:11434/v1/'), 'http://127.0.0.1:11434/v1');
+  assert.equal(
+    normalizeBaseUrl('http://host/v1/chat/completions'),
+    'http://host/v1',
+  );
+});
+
+test('流式：文本增量 + usage + 工具调用跨 chunk 聚合', async () => {
+  const fake = new FakeModelServer((_body, index): Intent => {
+    if (index === 0) {
+      return {
+        kind: 'tool',
+        text: '先算一下。',
+        calls: [
+          { id: 'call_1', name: 'calculator', arguments: '{"expression":"6*7"}' },
+          { id: 'call_2', name: 'current_time', arguments: '{}' },
+        ],
+        usage: { prompt_tokens: 33, completion_tokens: 11 },
+      };
+    }
+    return { kind: 'reply', text: '好的' };
+  });
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const events = [];
+    for await (const event of provider.stream(baseRequest)) events.push(event);
+
+    const text = events.filter((e) => e.type === 'text').map((e: any) => e.text).join('');
+    assert.equal(text, '先算一下。');
+    const done: any = events[events.length - 1];
+    assert.equal(done.type, 'done');
+    assert.equal(done.toolCalls.length, 2);
+    assert.equal(done.toolCalls[0].function.name, 'calculator');
+    assert.equal(done.toolCalls[0].function.arguments, '{"expression":"6*7"}');
+    assert.equal(done.toolCalls[1].function.name, 'current_time');
+    assert.deepEqual(done.usage, { promptTokens: 33, completionTokens: 11 });
+
+    // 请求体正确性
+    const sent = fake.requests[0].body;
+    assert.equal(sent.stream, true);
+    assert.deepEqual(sent.stream_options, { include_usage: true });
+    assert.equal(sent.model, 'fake-chat');
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('非流式 JSON 兜底：服务端忽略 stream 参数也能工作', async () => {
+  const fake = new FakeModelServer(() => ({ kind: 'json', content: '整段回答', usage: { prompt_tokens: 5, completion_tokens: 3 } }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const events = [];
+    for await (const event of provider.stream(baseRequest)) events.push(event);
+    const text = events.filter((e) => e.type === 'text').map((e: any) => e.text).join('');
+    assert.equal(text, '整段回答');
+    const done: any = events[events.length - 1];
+    assert.equal(done.content, '整段回答');
+    assert.deepEqual(done.usage, { promptTokens: 5, completionTokens: 3 });
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('重试：500 且尚未输出文本时自动重试，最终成功', async () => {
+  let calls = 0;
+  const fake = new FakeModelServer((): Intent => {
+    calls += 1;
+    if (calls === 1) return { kind: 'error', status: 500, message: 'internal boom' };
+    return { kind: 'reply', text: '重试后成功', chunkSize: 4 };
+  });
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const events = [];
+    for await (const event of provider.stream(baseRequest)) events.push(event);
+    assert.equal(calls, 2);
+    const text = events.filter((e) => e.type === 'text').map((e: any) => e.text).join('');
+    assert.equal(text, '重试后成功');
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('错误：401 不可重试，错误信息带上服务端 detail', async () => {
+  let calls = 0;
+  const fake = new FakeModelServer((): Intent => {
+    calls += 1;
+    return { kind: 'error', status: 401, message: 'invalid api key' };
+  });
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    await assert.rejects(
+      async () => {
+        for await (const _event of provider.stream(baseRequest)) {
+          // 不应有事件
+        }
+      },
+      (error: unknown) => {
+        assert.ok(error instanceof ProviderError);
+        assert.equal(error.status, 401);
+        assert.equal(error.retryable, false);
+        assert.match(error.message, /invalid api key/);
+        return true;
+      },
+    );
+    assert.equal(calls, 1, '401 不应重试');
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('取消：外部 AbortSignal 中断流式输出', async () => {
+  const fake = new FakeModelServer(() => ({
+    kind: 'reply',
+    text: '慢慢地说很多很多的话。'.repeat(20),
+    chunkSize: 2,
+    delayMs: 20,
+  }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const controller = new AbortController();
+    let received = 0;
+    await assert.rejects(
+      async () => {
+        for await (const event of provider.stream(baseRequest, controller.signal)) {
+          if (event.type === 'text') {
+            received += 1;
+            if (received >= 3) controller.abort();
+          }
+        }
+      },
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.equal(error.name, 'AbortError');
+        return true;
+      },
+    );
+    assert.ok(received >= 3);
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('complete()：非流式调用返回内容与 usage', async () => {
+  const fake = new FakeModelServer(() => ({ kind: 'json', content: '摘要正文', usage: { prompt_tokens: 9, completion_tokens: 4 } }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const completion = await provider.complete(baseRequest);
+    assert.equal(completion.content, '摘要正文');
+    assert.deepEqual(completion.usage, { promptTokens: 9, completionTokens: 4 });
+    assert.equal(fake.requests[0].body.stream, false);
+  } finally {
+    await fake.stop();
+  }
+});
