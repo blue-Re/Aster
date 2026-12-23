@@ -3656,7 +3656,7 @@ button.context-ring {
   flex-direction: column;
   gap: 2px;
   width: max-content;
-  max-width: 300px;
+  max-width: 400px;
   padding: 8px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 9px;

@@ -13,6 +13,7 @@ import { Icon } from '../../components/icons';
 import { Markdown } from '../../components/markdown';
 import { Select } from '../../components/select';
 import { FilesPanel, WorkspaceModal } from '../../components/workspace-panels';
+import { formatTokenUnit, formatTokenWithUnit } from '../../lib/tokens';
 import { useAppData } from '../../state/app';
 import { getPref, removePref, setPref } from '../../state/prefs';
 import type {
@@ -103,8 +104,7 @@ function formatValue(value: unknown): string {
 }
 
 function formatTokens(value: number): string {
-  if (value >= 1000) return `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1)}k`;
-  return String(value);
+  return formatTokenUnit(value);
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -303,7 +303,9 @@ function ContextRing({ plan, onClick }: { plan?: ContextPlan; onClick?: () => vo
       onBlur={() => setHovered(false)}
       aria-label={
         plan
-          ? `上下文：已用 ${plan.totalTokens} tokens，共 ${plan.inputBudget} tokens，占 ${Math.round(plan.percentage)}%`
+          ? `上下文：已用 ${formatTokenWithUnit(plan.totalTokens)}，共 ${formatTokenWithUnit(
+              plan.inputBudget,
+            )}，占 ${Math.round(plan.percentage)}%`
           : '上下文：暂无数据'
       }
     >
@@ -312,12 +314,12 @@ function ContextRing({ plan, onClick }: { plan?: ContextPlan; onClick?: () => vo
           {plan ? (
             <>
               <strong>
-                已用 {plan.totalTokens.toLocaleString()} tokens · 共 {plan.inputBudget.toLocaleString()} tokens（
-                {Math.round(plan.percentage)}%）
+                已用 {formatTokenWithUnit(plan.totalTokens)} · 共 {formatTokenWithUnit(plan.inputBudget)} ·{' '}
+                {Math.round(plan.percentage)}%
               </strong>
               <span>
-                模型窗口 {plan.windowTokens.toLocaleString()} tokens · 输出预留{' '}
-                {plan.outputReserve.toLocaleString()}
+                模型窗口 {formatTokenWithUnit(plan.windowTokens)} · 输出预留{' '}
+                {formatTokenWithUnit(plan.outputReserve)}
               </span>
             </>
           ) : (
@@ -350,7 +352,10 @@ function ContextMeter({ plan }: { plan?: ContextPlan }) {
   if (!plan) return null;
   const percentage = Math.min(100, plan.percentage);
   return (
-    <div className="context-meter" title={`窗口 ${plan.windowTokens} tokens，输出预留 ${plan.outputReserve}`}>
+    <div
+      className="context-meter"
+      title={`窗口 ${formatTokenWithUnit(plan.windowTokens)}，输出预留 ${formatTokenWithUnit(plan.outputReserve)}`}
+    >
       <div className="context-meter-head">
         <span>上下文占用{plan.measured ? '' : '（估算）'}</span>
         <strong>
