@@ -1,7 +1,21 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Icon } from './icons';
 
 export type SelectOption = { value: string; label: string; hint?: string; disabled?: boolean };
+
+/** 下拉菜单的最大 / 最小高度；空间不足时按视口剩余空间收缩并在菜单内部滚动 */
+const MENU_MAX_HEIGHT = 280;
+const MENU_MIN_HEIGHT = 88;
+const MENU_GAP = 5;
+const VIEWPORT_PADDING = 10;
 
 export function Select({
   value,
@@ -30,7 +44,10 @@ export function Select({
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [dropUp, setDropUp] = useState(false);
+  const [menuMaxHeight, setMenuMaxHeight] = useState(MENU_MAX_HEIGHT);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : null;
@@ -43,6 +60,47 @@ export function Select({
     document.addEventListener('mousedown', onDocMouseDown);
     return () => document.removeEventListener('mousedown', onDocMouseDown);
   }, [open]);
+
+  // 根据触发器在视口中的位置决定展开方向：下方放不下、且上方空间更大时向上翻转，
+  // 同时把菜单高度约束在可用空间内，保证内容始终可以通过菜单内部滚动看到。
+  const updatePlacement = useCallback((): void => {
+    const trigger = triggerRef.current;
+    const menu = listRef.current;
+    if (!trigger || !menu) return;
+    const rect = trigger.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom - MENU_GAP - VIEWPORT_PADDING;
+    const spaceAbove = rect.top - MENU_GAP - VIEWPORT_PADDING;
+    const naturalHeight = Math.min(MENU_MAX_HEIGHT, menu.scrollHeight);
+    const shouldDropUp = spaceBelow < naturalHeight && spaceAbove > spaceBelow;
+    const available = shouldDropUp ? spaceAbove : spaceBelow;
+    setDropUp(shouldDropUp);
+    setMenuMaxHeight(
+      Math.max(MENU_MIN_HEIGHT, Math.min(MENU_MAX_HEIGHT, Math.floor(available))),
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePlacement();
+  }, [open, options.length, updatePlacement]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onReflow = (event: Event): void => {
+      const target = event.target;
+      // 菜单自身滚动不需要重新定位
+      if (event.type === 'scroll' && target instanceof Node && listRef.current?.contains(target)) {
+        return;
+      }
+      updatePlacement();
+    };
+    window.addEventListener('resize', onReflow);
+    window.addEventListener('scroll', onReflow, true);
+    return () => {
+      window.removeEventListener('resize', onReflow);
+      window.removeEventListener('scroll', onReflow, true);
+    };
+  }, [open, updatePlacement]);
 
   useEffect(() => {
     if (open) setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
@@ -88,9 +146,12 @@ export function Select({
   return (
     <div
       ref={rootRef}
-      className={`select-root select-${variant} ${size === 'sm' ? 'select-sm' : ''} ${open ? 'is-open' : ''} ${className}`}
+      className={`select-root select-${variant} ${size === 'sm' ? 'select-sm' : ''} ${
+        open ? 'is-open' : ''
+      } ${open && dropUp ? 'drop-up' : ''} ${className}`}
     >
       <button
+        ref={triggerRef}
         type="button"
         className="select-trigger"
         onClick={() => !disabled && setOpen((current) => !current)}
@@ -108,7 +169,13 @@ export function Select({
         <Icon name="chevron" size={12} className="select-chevron" />
       </button>
       {open && (
-        <div className="select-menu" role="listbox" ref={listRef} aria-label={ariaLabel}>
+        <div
+          className="select-menu"
+          role="listbox"
+          ref={listRef}
+          aria-label={ariaLabel}
+          style={{ maxHeight: menuMaxHeight }}
+        >
           {options.map((option, index) => (
             <button
               key={option.value}

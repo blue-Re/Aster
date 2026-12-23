@@ -3545,6 +3545,7 @@ button.context-ring {
   max-width: 360px;
   max-height: 280px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -3553,6 +3554,12 @@ button.context-ring {
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* 靠近视口底部时向上展开，避免菜单被窗口边缘裁掉 */
+.select-root.drop-up .select-menu {
+  top: auto;
+  bottom: calc(100% + 5px);
 }
 
 .select-option {
