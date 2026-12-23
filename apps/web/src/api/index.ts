@@ -3,6 +3,7 @@ import type {
   Automation,
   AutomationRun,
   CommandInfo,
+  ComputerStatus,
   Conversation,
   ConversationDetail,
   DiscoveredModel,
@@ -35,6 +36,10 @@ function apiBase(): string {
   const injected = window.desktopRuntime?.apiBaseUrl;
   if (injected) return injected.replace(/\/+$/, '');
   return (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://127.0.0.1:4000/api';
+}
+
+export function assetUrl(path: string): string {
+  return `${apiBase()}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -277,6 +282,7 @@ export const api = {
 
   // 工具
   tools: async () => (await request<{ items: ToolInfo[] }>('/tools')).items,
+  computerStatus: () => request<ComputerStatus>('/computer/status'),
 
   // 工作区
   workspaces: async () => (await request<{ items: Workspace[] }>('/workspaces')).items,

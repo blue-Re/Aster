@@ -14,7 +14,7 @@
     "dev:desktop": "pnpm --filter @agent-harness/desktop dev",
     "build": "pnpm build:packages && pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway bundle && pnpm --filter @agent-harness/web build",
     "build:packages": "pnpm --filter @agent-harness/contracts build && pnpm --filter @agent-harness/db build",
-    "test": "pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway test",
+    "test": "pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway test && pnpm --filter @agent-harness/web test",
     "eval": "pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway eval",
     "lint": "pnpm -r --if-present lint",
     "start:gateway": "pnpm --filter @agent-harness/gateway start",

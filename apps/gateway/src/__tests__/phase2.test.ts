@@ -16,6 +16,7 @@ import type { Server } from 'node:http';
 import { FakeModelServer, type Intent } from './helpers/fake-model-server.js';
 import { applyUnifiedPatch, computeLineDiff, resolveWorkspacePath } from '../runtime/workspace.js';
 import { htmlToText, parseDuckDuckGoHtml, validateFetchUrl } from '../runtime/tools/web-tools.js';
+import { mapComputerPoint, resolveKeySpec } from '../runtime/tools/computer-tools.js';
 
 let evaluateToolPolicy!: (typeof import('../runtime/tools/index.js'))['evaluateToolPolicy'];
 let executeTool!: (typeof import('../runtime/tools/index.js'))['executeTool'];
@@ -41,7 +42,9 @@ function planner(body: any): Intent {
   if (system.includes('对话压缩器')) return { kind: 'json', content: '摘要：测试压缩' };
   if (system.includes('记忆整理器')) return { kind: 'json', content: '[]' };
 
-  const lastUser = [...messages].reverse().find((message: any) => message.role === 'user');
+  const lastUser = [...messages]
+    .reverse()
+    .find((message: any) => message.role === 'user' && typeof message.content === 'string');
   const input = String(lastUser?.content ?? '');
   const toolMessages = messages.filter((message: any) => message.role === 'tool');
   const names = toolMessages.map((message: any) => message.name);
@@ -115,6 +118,72 @@ function planner(body: any): Intent {
         },
       ],
     };
+  }
+
+  const lastInputIndex = messages
+    .map((message: any) => message.role === 'user' && typeof message.content === 'string')
+    .lastIndexOf(true);
+  const turnMessages = lastInputIndex >= 0 ? messages.slice(lastInputIndex + 1) : messages;
+  const turnToolMessages = turnMessages.filter((message: any) => message.role === 'tool');
+  const turnToolNames = turnToolMessages.map((message: any) => message.name);
+
+  if (input.includes('电脑操控审批')) {
+    if (turnToolNames.includes('computer')) return { kind: 'reply', text: '电脑操作已处理。' };
+    return {
+      kind: 'tool',
+      calls: [{ id: 'c_computer', name: 'computer', arguments: JSON.stringify({ action: 'state' }) }],
+    };
+  }
+
+  if (input.includes('电脑截图闭环')) {
+    if (turnToolNames.includes('computer')) {
+      const hasImage = turnMessages.some(
+        (message: any) =>
+          Array.isArray(message.content) && message.content.some((part: any) => part?.type === 'image_url'),
+      );
+      return { kind: 'reply', text: hasImage ? '已看到截图' : '未收到截图' };
+    }
+    return {
+      kind: 'tool',
+      calls: [{ id: 'c_computer_shot', name: 'computer', arguments: JSON.stringify({ action: 'screenshot' }) }],
+    };
+  }
+
+  if (input.includes('编码闭环任务')) {
+    if (!turnToolNames.includes('inspect_project')) {
+      return { kind: 'tool', calls: [{ id: 'c_inspect', name: 'inspect_project', arguments: '{}' }] };
+    }
+    if (!turnToolNames.includes('write_file')) {
+      return {
+        kind: 'tool',
+        calls: [
+          {
+            id: 'c_code_write',
+            name: 'write_file',
+            arguments: JSON.stringify({
+              path: 'calc.js',
+              content: 'export function add(a, b) {\n  return a + b;\n}\n',
+            }),
+          },
+        ],
+      };
+    }
+    if (!turnToolNames.includes('run_command')) {
+      return {
+        kind: 'tool',
+        calls: [
+          {
+            id: 'c_code_run',
+            name: 'run_command',
+            arguments: JSON.stringify({ command: 'node check.mjs' }),
+          },
+        ],
+      };
+    }
+    if (!turnToolNames.includes('git_diff')) {
+      return { kind: 'tool', calls: [{ id: 'c_code_diff', name: 'git_diff', arguments: '{}' }] };
+    }
+    return { kind: 'reply', text: '编码闭环完成：已实现、验证并检查 diff。' };
   }
 
   return { kind: 'reply', text: `收到：${input.slice(0, 20)}` };
@@ -229,8 +298,28 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
 
   writeFileSync(join(wsRoot, 'app.txt'), 'header\nthis is a bug\nfooter\n', 'utf8');
+  writeFileSync(
+    join(wsRoot, 'package.json'),
+    JSON.stringify({ name: 'phase2-code-workspace', scripts: { check: 'node check.mjs' }, devDependencies: { typescript: '^5.0.0' } }, null, 2),
+    'utf8',
+  );
+  writeFileSync(
+    join(wsRoot, 'calc.js'),
+    'export function subtract(a, b) {\n  return a - b;\n}\n',
+    'utf8',
+  );
+  writeFileSync(
+    join(wsRoot, 'check.mjs'),
+    "import { add } from './calc.js';\nif (add(2, 3) !== 5) process.exit(1);\nconsole.log('add ok');\n",
+    'utf8',
+  );
   writeFileSync(join(outsideRoot, 'secret.txt'), 'outside secret', 'utf8');
   symlinkSync(outsideRoot, join(wsRoot, 'link-out'));
+  execFileSync('git', ['init', '-q'], { cwd: wsRoot });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: wsRoot });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: wsRoot });
+  execFileSync('git', ['add', 'app.txt', 'package.json', 'calc.js', 'check.mjs'], { cwd: wsRoot });
+  execFileSync('git', ['commit', '-q', '-m', 'fixture'], { cwd: wsRoot });
 
   const ws = await api('/api/workspaces', { method: 'POST', body: JSON.stringify({ path: wsRoot }) });
   assert.equal(ws.status, 201);
@@ -266,6 +355,10 @@ before(async () => {
         'glob',
         'grep',
         'run_command',
+        'inspect_project',
+        'git_status',
+        'git_diff',
+        'computer',
         'todo_write',
         'ask_user_question',
       ],
@@ -558,4 +651,257 @@ test('worktree：为 git 仓库创建工作树并登记为工作区', async () =
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+test('内置编码工程师、Coding 工具与 Computer Use 权限策略', async () => {
+  const agentList = await api('/api/agents');
+  assert.equal(agentList.status, 200);
+  const agents = agentList.body.items as any[];
+  const defaultAgent = agents.find((item) => item.id === 'agent_glass_assistant');
+  assert.ok(defaultAgent, '默认助手应存在');
+  for (const name of ['inspect_project', 'git_status', 'git_diff', 'computer']) {
+    assert.ok(defaultAgent.toolNames.includes(name), `默认助手应包含 ${name}`);
+  }
+  const codingAgent = agents.find((item) => item.id === 'agent_code_engineer');
+  assert.ok(codingAgent, '内置编码工程师应存在');
+  assert.equal(codingAgent.name, '编码工程师');
+  assert.equal(codingAgent.maxSteps, 24);
+  for (const name of ['inspect_project', 'read_file', 'write_file', 'apply_patch', 'run_command', 'git_status', 'git_diff']) {
+    assert.ok(codingAgent.toolNames.includes(name), `编码工程师应包含 ${name}`);
+  }
+
+  const tools = await api('/api/tools');
+  const names = tools.body.items.map((item: any) => item.name);
+  for (const name of ['computer', 'inspect_project', 'git_status', 'git_diff']) {
+    assert.ok(names.includes(name), `工具列表应包含 ${name}`);
+  }
+
+  const status = await api('/api/computer/status');
+  assert.equal(status.status, 200);
+  assert.equal(status.body.platform, process.platform);
+  assert.equal(status.body.supported, process.platform === 'darwin');
+
+  const readonly = evaluateToolPolicy('computer', { action: 'state' }, { mode: 'readonly', workspaceRoot: null });
+  assert.equal(readonly.action, 'deny');
+  assert.equal(readonly.risk, 'high');
+  const ask = evaluateToolPolicy('computer', { action: 'click', x: 10, y: 20 }, { mode: 'ask', workspaceRoot: null });
+  assert.equal(ask.action, 'ask');
+  assert.equal(ask.risk, 'high');
+  assert.match(ask.reason ?? '', /不能永久放行/);
+  const auto = evaluateToolPolicy('computer', { action: 'screenshot' }, { mode: 'auto', workspaceRoot: null });
+  assert.equal(auto.action, 'allow');
+
+  const readOnlyGit = evaluateToolPolicy('git_status', {}, { mode: 'readonly', workspaceRoot: wsRoot });
+  assert.equal(readOnlyGit.action, 'allow');
+});
+
+test('Computer Use：坐标映射、按键解析与 macOS 状态 / 截图 smoke', async (t) => {
+  const screen = {
+    originX: 0,
+    originY: 0,
+    width: 1512,
+    height: 982,
+    scale: 2,
+    pixelWidth: 3024,
+    pixelHeight: 1964,
+  };
+  const screenshotPoint = mapComputerPoint({ x: 200, y: 100, coordinateSpace: 'screenshot', screen });
+  assert.deepEqual({ x: screenshotPoint.x, y: screenshotPoint.y }, { x: 100, y: 50 });
+  const logicalPoint = mapComputerPoint({ x: 100, y: 50, coordinateSpace: 'screen', screen });
+  assert.equal(logicalPoint.x, 100);
+  assert.equal(logicalPoint.y, 50);
+  assert.throws(() => mapComputerPoint({ x: 5000, y: 10, coordinateSpace: 'screenshot', screen }), /超出主屏幕/);
+  assert.deepEqual(resolveKeySpec('A'), { code: 0, needsShift: true });
+  assert.deepEqual(resolveKeySpec('Enter'), { code: 36, needsShift: false });
+  assert.deepEqual(resolveKeySpec('?'), { code: 44, needsShift: true });
+
+  if (process.platform !== 'darwin') {
+    const unsupported = await executeTool('computer', JSON.stringify({ action: 'state' }), { dataDir });
+    assert.equal(unsupported.ok, false);
+    assert.match(unsupported.error ?? '', /仅支持 macOS/);
+    t.skip('macOS-only smoke');
+    return;
+  }
+
+  const state = await executeTool('computer', JSON.stringify({ action: 'state' }), { dataDir });
+  assert.equal(state.ok, true);
+  const stateResult = state.result as any;
+  assert.equal(stateResult.platform, 'darwin');
+  assert.ok(stateResult.screen.width > 0);
+  assert.ok(stateResult.screen.height > 0);
+
+  const apps = await executeTool('computer', JSON.stringify({ action: 'list_apps', scope: 'running' }), { dataDir });
+  assert.equal(apps.ok, true);
+  assert.ok(Array.isArray((apps.result as any).running));
+
+  const invalidClick = await executeTool(
+    'computer',
+    JSON.stringify({ action: 'click', x: -1, y: -1 }),
+    { dataDir },
+  );
+  assert.equal(invalidClick.ok, false);
+  assert.match(invalidClick.error ?? '', /辅助功能|超出主屏幕/);
+
+  const shot = await executeTool('computer', JSON.stringify({ action: 'screenshot' }), { dataDir });
+  if (!shot.ok) {
+    assert.match(shot.error ?? '',/屏幕录制|截图|权限/);
+    t.diagnostic(`当前环境未授权屏幕录制：${shot.error}`);
+    return;
+  }
+  const shotResult = shot.result as any;
+  assert.ok(shotResult.width > 0);
+  assert.ok(shotResult.height > 0);
+  assert.ok(String(shotResult.dataUrl).startsWith('data:image/png;base64,'));
+  assert.match(String(shotResult.previewPath), /^\/computer\/screenshots\/shot-[\w-]+\.png$/);
+  assert.equal(existsSync(join(dataDir, 'computer-screenshots', shotResult.file)), true);
+});
+
+test('Computer Use 审批：高风险管理不可被会话规则绕过，拒绝后不执行', async () => {
+  const created = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ agentId }),
+  });
+  assert.equal(created.status, 201);
+  const conversationId = created.body.id as string;
+  await api(`/api/conversations/${conversationId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ permissionMode: 'ask' }),
+  });
+
+  const first = await collectRun(conversationId, '执行电脑操控审批测试', {
+    decide: (event) => (event.tool === 'computer' ? 'allow_session' : 'allow'),
+  });
+  const firstApproval = first.events.find((event) => event.type === 'approval_request');
+  assert.ok(firstApproval);
+  assert.equal(firstApproval.tool, 'computer');
+  assert.equal(firstApproval.risk, 'high');
+  assert.ok(first.events.some((event) => event.type === 'tool_result' && event.name === 'computer' && event.ok === true));
+
+  const second = await collectRun(conversationId, '执行电脑操控审批测试', {
+    decide: (event) => (event.tool === 'computer' ? 'deny' : 'allow'),
+  });
+  const secondApprovals = second.events.filter((event) => event.type === 'approval_request');
+  assert.equal(secondApprovals.length, 1, '高风险 Computer Use 不应被已保存的会话规则自动放行');
+  assert.equal(secondApprovals[0].tool, 'computer');
+  const secondResult = second.events.find((event) => event.type === 'tool_result' && event.name === 'computer');
+  assert.ok(secondResult);
+  assert.equal(secondResult.ok, false);
+  assert.match(String(secondResult.result), /用户拒绝/);
+});
+
+test('编码闭环 E2E：inspect_project → write_file → run_command → git_diff → rollback', async () => {
+  const calcPath = join(wsRoot, 'calc.js');
+  const original = readFileSync(calcPath, 'utf8');
+  const created = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ agentId, workspaceId }),
+  });
+  assert.equal(created.status, 201);
+  const conversationId = created.body.id as string;
+  await api(`/api/conversations/${conversationId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ permissionMode: 'auto' }),
+  });
+
+  const { events, runId } = await collectRun(conversationId, '执行编码闭环任务');
+  assert.equal(events.filter((event) => event.type === 'approval_request').length, 0, '自动模式不应弹审批');
+
+  const toolNames = events
+    .filter((event) => event.type === 'tool_call')
+    .map((event) => event.name);
+  assert.deepEqual(toolNames, ['inspect_project', 'write_file', 'run_command', 'git_diff']);
+
+  const inspectResult = events.find((event) => event.type === 'tool_result' && event.name === 'inspect_project');
+  assert.ok(inspectResult?.ok);
+  assert.equal(inspectResult.result.scripts.check, 'node check.mjs');
+  assert.ok(inspectResult.result.stack.includes('TypeScript'));
+
+  const writeResult = events.find((event) => event.type === 'tool_result' && event.name === 'write_file');
+  assert.ok(writeResult?.ok);
+  assert.equal(writeResult.fileChanges?.[0]?.path, 'calc.js');
+  assert.match(readFileSync(calcPath, 'utf8'), /export function add/);
+
+  const runResult = events.find((event) => event.type === 'tool_result' && event.name === 'run_command');
+  assert.ok(runResult?.ok);
+  assert.equal(runResult.result.exitCode, 0);
+  assert.match(runResult.result.stdout, /add ok/);
+
+  const diffResult = events.find((event) => event.type === 'tool_result' && event.name === 'git_diff');
+  assert.ok(diffResult?.ok);
+  assert.match(diffResult.result.diff, /\+export function add/);
+
+  const done = events.find((event) => event.type === 'done');
+  assert.match(done?.output ?? '', /编码闭环完成/);
+
+  const detail = await api(`/api/conversations/${conversationId}`);
+  const run = detail.body.runs.find((item: any) => item.id === runId);
+  const stepNames = run.steps.filter((step: any) => step.type === 'tool').map((step: any) => step.name);
+  assert.deepEqual(stepNames, ['inspect_project', 'write_file', 'run_command', 'git_diff']);
+
+  const rollback = await api(`/api/runs/${runId}/rollback`, { method: 'POST' });
+  assert.equal(rollback.status, 200);
+  assert.deepEqual(rollback.body.restored, ['calc.js']);
+  assert.equal(readFileSync(calcPath, 'utf8'), original);
+});
+
+test('Computer Use 视觉闭环：截图剥离 dataUrl 并作为多模态输入回传', async (t) => {
+  if (process.platform !== 'darwin') {
+    t.skip('macOS-only smoke');
+    return;
+  }
+  const visionModel = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Vision Fake Model',
+      providerType: 'openai_compatible',
+      modelName: 'fake-chat',
+      baseUrl: fake.baseUrl,
+      contextWindow: 16384,
+      maxOutputTokens: 1024,
+      capabilities: ['tools', 'vision'],
+    }),
+  });
+  assert.equal(visionModel.status, 201);
+  const visionAgent = await api('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: '视觉电脑助手',
+      modelId: visionModel.body.id,
+      maxSteps: 6,
+      toolNames: ['computer'],
+    }),
+  });
+  assert.equal(visionAgent.status, 201);
+  const created = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ agentId: visionAgent.body.id }),
+  });
+  assert.equal(created.status, 201);
+  const conversationId = created.body.id as string;
+  await api(`/api/conversations/${conversationId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ permissionMode: 'auto' }),
+  });
+
+  const { events } = await collectRun(conversationId, '执行电脑截图闭环');
+  const shotResult = events.find((event) => event.type === 'tool_result' && event.name === 'computer');
+  assert.ok(shotResult);
+  if (!shotResult.ok) {
+    assert.match(String(shotResult.result), /屏幕录制|截图|权限/);
+    t.diagnostic(`当前环境未授权屏幕录制：${shotResult.result}`);
+    return;
+  }
+  assert.equal(shotResult.result.dataUrl, undefined, 'SSE / trace 不应携带原始截图 dataUrl');
+  assert.match(String(shotResult.result.previewPath), /^\/computer\/screenshots\//);
+  const done = events.find((event) => event.type === 'done');
+  assert.match(done?.output ?? '', /已看到截图/);
+  const lastRequest = fake.requests.at(-1)?.body;
+  assert.ok(
+    lastRequest.messages.some(
+      (message: any) =>
+        Array.isArray(message.content) &&
+        message.content.some((part: any) => part?.type === 'image_url' && String(part.image_url?.url).startsWith('data:image/png;base64,')),
+    ),
+    '视觉模型下一轮应收到截图 image_url',
+  );
 });

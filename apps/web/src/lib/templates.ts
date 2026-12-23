@@ -40,6 +40,36 @@ export const TASK_TEMPLATES: TaskTemplate[] = [
     },
   },
   {
+    id: 'workspace-implement',
+    category: 'coding',
+    title: { zh: '在当前工作区实现一个需求', en: 'Implement a feature in the current workspace' },
+    description: { zh: '先检查项目，再改代码并运行验证', en: 'Inspect the project, edit code, and verify it' },
+    prompt: {
+      zh: '请先检查当前工作区的项目结构、脚本和 Git 状态，再实现下面的需求。修改完成后运行最相关的测试 / 类型检查，并用 diff 总结改动和验证结果。\n\n需求：\n（描述要实现的功能或行为）',
+      en: 'Inspect the current workspace structure, scripts, and Git status, then implement the requirement below. Run the most relevant tests / type checks and summarize the diff and verification.\n\nRequirement:\n(describe the feature or behavior)',
+    },
+  },
+  {
+    id: 'workspace-fix-tests',
+    category: 'coding',
+    title: { zh: '定位并修复测试失败', en: 'Find and fix failing tests' },
+    description: { zh: '复现失败 → 定位根因 → 最小修复 → 复测', en: 'Reproduce, find the root cause, patch, and retest' },
+    prompt: {
+      zh: '当前工作区有检查或测试失败。请先复现失败并定位根因，再做最小必要修改，修完后重新运行相关检查并报告结果。\n\n失败现象 / 命令：\n（粘贴报错或要运行的命令）',
+      en: 'A check or test is failing in the current workspace. Reproduce it, identify the root cause, make the smallest necessary fix, then rerun the relevant checks and report the result.\n\nFailure / command:\n(paste the error or command)',
+    },
+  },
+  {
+    id: 'workspace-refactor',
+    category: 'coding',
+    title: { zh: '重构并跑通检查', en: 'Refactor and pass checks' },
+    description: { zh: '保持行为不变，拆分实现并完成验证', en: 'Preserve behavior, improve structure, and verify' },
+    prompt: {
+      zh: '请在当前工作区完成下面的重构：先理解相关代码与测试，保持对外行为不变，分步修改并运行测试 / 类型检查，最后说明改动范围与剩余风险。\n\n重构目标：\n（描述要拆分、整理或优化的部分）',
+      en: 'Refactor the code in the current workspace as described below. Understand the implementation and tests first, preserve behavior, make focused changes, run tests / type checks, and summarize the scope and remaining risks.\n\nRefactoring goal:\n(describe what to split, clean up, or improve)',
+    },
+  },
+  {
     id: 'code-review',
     category: 'coding',
     title: { zh: '审查一段代码或改动', en: 'Review a piece of code or a diff' },

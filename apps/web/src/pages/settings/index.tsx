@@ -7,7 +7,7 @@ import { useI18n } from '../../lib/i18n';
 import { PROVIDER_PRESETS } from '../../lib/providers';
 import { deleteModelSecret, listModelSecretIds, saveModelSecret } from '../../lib/secrets';
 import { useAppData } from '../../state/app';
-import type { Agent, DiscoveredModel, Model } from '../../types';
+import type { Agent, ComputerStatus, DiscoveredModel, Model } from '../../types';
 import { AutomationPanel } from './automation-panel';
 import { ExtensionsPanel } from './extensions-panel';
 import { GeneralPanel } from './general-panel';
@@ -494,20 +494,36 @@ function ModelsPanel() {
             </label>
             <div className="field span-2">
               <span>模型能力</span>
-              <div className="cap-row">
-                {CAPABILITIES.map((capability) => (
-                  <label
-                    key={capability}
-                    className={`check-pill ${form.capabilities.includes(capability) ? 'selected' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.capabilities.includes(capability)}
-                      onChange={() => toggleCapability(capability)}
-                    />
-                    {CAPABILITY_LABELS[capability]}
-                  </label>
-                ))}
+              <div className="cap-row" role="group" aria-label="模型能力">
+                {CAPABILITIES.map((capability) => {
+                  const checked = form.capabilities.includes(capability);
+                  const hint =
+                    capability === 'tools'
+                      ? '支持工具调用 / function calling，关闭后模型不会收到工具定义'
+                      : capability === 'vision'
+                        ? '支持图片输入，可用于 read_image 与 Computer Use 截图'
+                        : capability === 'reasoning'
+                          ? '支持 reasoning_effort 推理强度透传'
+                          : '用于知识库向量检索的 Embedding 模型';
+                  return (
+                    <label
+                      key={capability}
+                      className={`cap-option ${checked ? 'selected' : ''}`}
+                      title={hint}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        aria-label={CAPABILITY_LABELS[capability]}
+                        onChange={() => toggleCapability(capability)}
+                      />
+                      <span className="cap-option-check" aria-hidden="true">
+                        <Icon name="check" size={12} />
+                      </span>
+                      <span className="cap-option-label">{CAPABILITY_LABELS[capability]}</span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
             <label className="field span-2">
@@ -636,6 +652,35 @@ type AgentForm = {
 };
 
 const DEFAULT_PROMPT = '你是一个专业、简洁、善于使用工具与上下文的助手。';
+const CODING_AGENT_PROMPT = [
+  '你是「编码工程师」，在 Glass Harness 里负责把工作区中的代码任务真正完成。',
+  '工作准则：',
+  '1. 动手前先用 inspect_project 了解项目栈、脚本和 Git 状态，再用 glob / grep / read_file 定位相关实现，不要凭空猜。',
+  '2. 修改前先说明准备改什么；优先用 edit_file / apply_patch 做最小、聚焦的多文件改动，所有文件操作留在当前工作区。',
+  '3. 修改后必须运行最相关的测试、类型检查或构建，读取结果并修复失败；不能把没有执行的检查说成通过。',
+  '4. 收尾用 git_status / git_diff 检查最终改动，简要报告改了什么、执行了哪些验证、还有什么风险。',
+  '5. 复杂任务用 todo_write 维护步骤；需要用户决定时用 ask_user_question。',
+].join('\n');
+const CODING_AGENT_TOOLS = [
+  'inspect_project',
+  'list_dir',
+  'glob',
+  'grep',
+  'read_file',
+  'write_file',
+  'edit_file',
+  'apply_patch',
+  'read_image',
+  'run_command',
+  'git_status',
+  'git_diff',
+  'web_search',
+  'web_fetch',
+  'ask_user_question',
+  'todo_write',
+  'load_skill',
+  'run_subagent',
+];
 
 function emptyAgentForm(modelId: string): AgentForm {
   return {
@@ -669,6 +714,19 @@ function AgentsPanel() {
   const openCreate = () => {
     setEditingId('');
     setForm(emptyAgentForm(models[0]?.id ?? ''));
+    setFormOpen(true);
+  };
+
+  const openCodingPreset = () => {
+    setEditingId('');
+    setForm({
+      ...emptyAgentForm(models[0]?.id ?? ''),
+      name: '编码工程师',
+      description: '先检查项目，再读代码、改文件、运行测试并输出 diff',
+      systemPrompt: CODING_AGENT_PROMPT,
+      maxSteps: '24',
+      toolNames: CODING_AGENT_TOOLS.filter((name) => tools.some((tool) => tool.name === name)),
+    });
     setFormOpen(true);
   };
 
@@ -773,9 +831,18 @@ function AgentsPanel() {
       <section className="panel-card">
         <div className="panel-head">
           <h2 className="panel-title">助手</h2>
-          <button className="btn btn-primary btn-sm" onClick={openCreate} disabled={models.length === 0}>
-            <Icon name="plus" size={14} /> 新建助手
-          </button>
+          <div className="row-actions">
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={openCodingPreset}
+              disabled={models.length === 0 || tools.length === 0}
+            >
+              编码助手预设
+            </button>
+            <button className="btn btn-primary btn-sm" onClick={openCreate} disabled={models.length === 0}>
+              <Icon name="plus" size={14} /> 新建助手
+            </button>
+          </div>
         </div>
         <p className="panel-sub panel-sub-block">
           每个助手是一套「模型 + 系统提示词 + 工具 + 记忆范围」的运行配置。
@@ -937,6 +1004,22 @@ function AgentsPanel() {
 
 function ToolsPanel() {
   const { tools, ready } = useAppData();
+  const [computerStatus, setComputerStatus] = useState<ComputerStatus | null>(null);
+  const [computerStatusError, setComputerStatusError] = useState('');
+
+  useEffect(() => {
+    api
+      .computerStatus()
+      .then((status) => {
+        setComputerStatus(status);
+        setComputerStatusError('');
+      })
+      .catch((reason: any) => {
+        setComputerStatus(null);
+        setComputerStatusError(reason?.message ?? '无法读取 Computer Use 状态');
+      });
+  }, []);
+
   if (!ready) {
     return (
       <section className="panel-card">
@@ -944,6 +1027,19 @@ function ToolsPanel() {
       </section>
     );
   }
+
+  const computerStateLabel = !computerStatus
+    ? computerStatusError
+      ? '状态读取失败'
+      : '检测中…'
+    : !computerStatus.supported
+      ? '当前平台暂不支持'
+      : computerStatus.accessibilityTrusted === true
+        ? '辅助功能已授权'
+        : computerStatus.accessibilityTrusted === false
+          ? '需要辅助功能权限'
+          : '权限状态未知';
+
   return (
     <div className="stack">
       <section className="panel-card">
@@ -960,6 +1056,8 @@ function ToolsPanel() {
                 <div className="row-main">
                   <div className="row-title">
                     <span className="mono">{tool.name}</span>
+                    {tool.kind && <span className="row-tag">{tool.kind}</span>}
+                    {tool.requiresWorkspace && <span className="row-tag">需要工作区</span>}
                   </div>
                   <div className="row-sub">{tool.description}</div>
                 </div>
@@ -968,14 +1066,68 @@ function ToolsPanel() {
           </div>
         )}
       </section>
+
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">接下来</h2>
+          <h2 className="panel-title">编码闭环</h2>
+          <span className="panel-sub">先检查 → 再修改 → 跑验证 → 看 diff</span>
         </div>
         <p className="panel-note">
-          文件读写 / 搜索 / 补丁、终端命令、联网搜索、read_image、提问与任务清单已接入；四期新增{' '}
-          <span className="mono">load_skill</span>（按需加载技能）与 <span className="mono">run_subagent</span>
-          （并行子 agent）；MCP 服务端的工具在「扩展 → MCP 服务」中配置，启用后自动加入工具列表。
+          内置的「编码工程师」助手（也可在助手页点击「编码助手预设」快速新建）会使用{' '}
+          <span className="mono">inspect_project</span> 识别项目栈与脚本，再配合{' '}
+          <span className="mono">glob / grep / read_file / apply_patch / run_command</span> 完成修改和验证，最后用{' '}
+          <span className="mono">git_status / git_diff</span> 审阅改动。
+        </p>
+        <p className="panel-note">
+          文件读写和终端命令需要在对话顶部选择工作区；只读模式可以查看项目和 Git 信息，每步询问模式会在写入 / 执行前确认，所有文件改动都可从对话里的变更条一键回滚。
+        </p>
+      </section>
+
+      <section className="panel-card">
+        <div className="panel-head">
+          <h2 className="panel-title">Computer Use</h2>
+          <span className="row-tag">{computerStateLabel}</span>
+        </div>
+        <p className="panel-note">
+          在助手中启用 <span className="mono">computer</span> 后，模型可以先查看当前状态或截图，再通过对话执行打开应用 / 网址、点击、拖拽、滚动、输入文本和按键。需要视觉模型才能理解截图；当前支持 macOS。
+        </p>
+        {computerStatus && (
+          <div className="kv-list">
+            <div className="kv-row">
+              <span className="kv-key">平台</span>
+              <span className="kv-value">{computerStatus.platform === 'darwin' ? 'macOS' : computerStatus.platform}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">主屏幕</span>
+              <span className="kv-value">
+                {computerStatus.screen
+                  ? `${computerStatus.screen.width}×${computerStatus.screen.height}（${computerStatus.screen.scale}x）`
+                  : '—'}
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">当前应用</span>
+              <span className="kv-value">{computerStatus.activeApp || '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">权限提示</span>
+              <span className="kv-value">{computerStatus.hint}</span>
+            </div>
+          </div>
+        )}
+        {computerStatusError && <div className="field-hint danger-text">{computerStatusError}</div>}
+        <p className="panel-note">
+          只读模式禁止全部 Computer Use；每步询问模式对每次电脑操作单独确认，不提供永久放行；自动模式才直接执行。首次使用请按 macOS 提示授予「辅助功能」和「屏幕录制」权限。
+        </p>
+      </section>
+
+      <section className="panel-card">
+        <div className="panel-head">
+          <h2 className="panel-title">扩展与子 agent</h2>
+        </div>
+        <p className="panel-note">
+          四期已接入 <span className="mono">load_skill</span>（按需加载技能）与{' '}
+          <span className="mono">run_subagent</span>（并行子 agent）；MCP 服务端的工具在「扩展 → MCP 服务」中配置，启用后自动加入工具列表。
         </p>
       </section>
     </div>

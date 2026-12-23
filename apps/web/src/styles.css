@@ -782,6 +782,90 @@ html.is-desktop .chat-header a {
   gap: 6px;
 }
 
+.tool-group {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tool-group.has-failed {
+  border-color: rgba(226, 109, 100, 0.34);
+}
+
+.tool-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 11px;
+  list-style: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.tool-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-group > summary:hover {
+  background: var(--hover-bg);
+}
+
+.tool-group[open] > .tool-group-summary .tool-chevron {
+  transform: rotate(180deg);
+}
+
+.tool-group-title {
+  flex: none;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tool-group-kinds {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-group-status {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tool-group-status.failed {
+  color: var(--danger-text);
+}
+
+.tool-group-status.pending {
+  color: var(--accent);
+}
+
+.tool-group-body {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--inset);
+}
+
+.tool-group-body .tool-card {
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.tool-group-body .tool-card > summary {
+  padding: 7px 10px;
+}
+
 .tool-card {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -887,6 +971,44 @@ html.is-desktop .chat-header a {
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.tool-screenshot {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.tool-screenshot img {
+  display: block;
+  width: 100%;
+  max-height: 460px;
+  object-fit: contain;
+  background: #111;
+}
+
+.tool-screenshot-caption {
+  padding: 7px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.tool-screenshot.is-missing img {
+  display: none;
+}
+
+.tool-screenshot.is-missing::after {
+  display: block;
+  padding: 28px 12px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  text-align: center;
+  content: '截图文件已自动清理或无法加载';
 }
 
 .memory-chips {
@@ -2601,31 +2723,90 @@ h4.md-heading {
 }
 
 .cap-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-top: 6px;
 }
 
-.check-pill {
-  display: inline-flex;
+.cap-option {
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 9px;
+  min-height: 42px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 10px;
+  background: var(--surface);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.cap-option:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  color: var(--text);
+}
+
+.cap-option:active {
+  transform: translateY(1px);
+}
+
+.cap-option:focus-within {
+  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: 2px;
+}
+
+.cap-option input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  opacity: 0;
   cursor: pointer;
 }
 
-.check-pill input {
-  accent-color: var(--accent);
+.cap-option-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 50%, var(--border));
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: transparent;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
 }
 
-.check-pill.selected {
-  border-color: rgba(227, 168, 105, 0.45);
+.cap-option-label {
+  min-width: 0;
+}
+
+.cap-option.selected {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
   background: var(--accent-soft);
   color: var(--text);
+}
+
+.cap-option.selected .cap-option-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
 }
 
 .test-result {
@@ -2703,9 +2884,6 @@ h4.md-heading {
 }
 
 button.context-ring {
-  border: 0;
-  background: transparent;
-  padding: 0;
   font-family: inherit;
   cursor: pointer;
 }
@@ -5251,27 +5429,101 @@ html[data-theme='light'] .brand-mark {
 
 /* 上下文窗口：1M 快捷设置 + 自定义 + 明细 */
 .context-ring {
-  gap: 5px;
+  gap: 6px;
   height: 30px;
-  padding: 0 7px 0 6px;
+  padding: 4px 8px 4px 5px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.4;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 
-.context-ring:hover,
-.context-ring.is-open {
+.context-ring:hover:not(:disabled) {
   background: var(--surface-3);
   color: var(--text);
 }
 
-.context-ring.is-overridden {
-  border-color: rgba(227, 168, 105, 0.36);
+.context-ring:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.context-ring:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: 2px;
+}
+
+.context-ring.is-open {
+  border-color: rgba(227, 168, 105, 0.38);
   background: var(--accent-soft);
   color: var(--text);
+}
+
+.context-ring.is-overridden {
+  border-color: rgba(227, 168, 105, 0.24);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.context-ring.is-overridden:hover {
+  border-color: rgba(227, 168, 105, 0.36);
+  background: var(--surface-3);
+}
+
+.context-ring.is-overridden.is-open {
+  border-color: rgba(227, 168, 105, 0.42);
+  background: var(--accent-soft);
+}
+
+.context-ring-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--muted);
+  transition: background 0.12s, color 0.12s;
+}
+
+.context-ring:hover .context-ring-icon {
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+.context-ring.is-overridden .context-ring-icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.context-ring.is-overridden:hover .context-ring-icon {
+  background: var(--accent-soft);
+}
+
+.context-ring.is-open .context-ring-icon,
+.context-ring.is-overridden.is-open .context-ring-icon {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  color: var(--accent);
+}
+
+.context-ring .ring-bg {
+  stroke: currentColor;
+  opacity: 0.24;
+}
+
+.context-ring .ring-fill {
+  stroke: var(--accent);
+  opacity: 1;
+}
+
+.context-ring-label {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .context-ring-chevron {

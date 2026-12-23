@@ -376,6 +376,50 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE conversations ADD COLUMN reasoning_effort TEXT NOT NULL DEFAULT 'auto';
     `,
   },
+  {
+    version: 11,
+    name: 'computer-use-and-coding-agent',
+    sql: `
+      UPDATE agents
+      SET tool_names = (
+        SELECT json_group_array(value) FROM (
+          SELECT value FROM json_each(agents.tool_names)
+          UNION SELECT 'inspect_project'
+          UNION SELECT 'git_status'
+          UNION SELECT 'git_diff'
+          UNION SELECT 'computer'
+        )
+      )
+      WHERE id = 'agent_glass_assistant'
+        AND json_valid(tool_names);
+
+      INSERT OR IGNORE INTO agents (
+        id, name, description, system_prompt, max_steps, model_id, tool_names, memory_scope, enabled, created_at, updated_at
+      )
+      SELECT
+        'agent_code_engineer',
+        '编码工程师',
+        '内置编码助手：先检查项目，再读代码、改文件、运行测试并输出 diff',
+        '你是「编码工程师」，在 Glass Harness 里负责把工作区中的代码任务真正完成。
+工作准则：
+1. 动手前先用 inspect_project 了解项目栈、脚本和 Git 状态，再用 glob / grep / read_file 定位相关实现，不要凭空猜。
+2. 修改前先说明准备改什么；优先用 edit_file / apply_patch 做最小、聚焦的多文件改动，所有文件操作留在当前工作区。
+3. 修改后必须运行最相关的测试、类型检查或构建，读取结果并修复失败；不能把没有执行的检查说成通过。
+4. 收尾用 git_status / git_diff 检查最终改动，简要报告改了什么、执行了哪些验证、还有什么风险。
+5. 复杂任务用 todo_write 维护步骤；需要用户决定时用 ask_user_question。',
+        24,
+        COALESCE(
+          (SELECT id FROM models WHERE id = 'model_ollama_qwen25_3b'),
+          (SELECT id FROM models WHERE enabled = 1 ORDER BY created_at ASC LIMIT 1)
+        ),
+        '["inspect_project","list_dir","glob","grep","read_file","write_file","edit_file","apply_patch","read_image","run_command","git_status","git_diff","web_search","web_fetch","ask_user_question","todo_write","load_skill","run_subagent"]',
+        'default',
+        1,
+        strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+        strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE EXISTS (SELECT 1 FROM models WHERE enabled = 1);
+    `,
+  },
 ];
 
 function nowIso(): string {
@@ -470,6 +514,54 @@ function seed(db: HarnessDb): void {
         'apply_patch',
         'read_image',
         'run_command',
+        'inspect_project',
+        'git_status',
+        'git_diff',
+        'computer',
+        'web_search',
+        'web_fetch',
+        'ask_user_question',
+        'todo_write',
+        'load_skill',
+        'run_subagent',
+      ]),
+      'default',
+      1,
+      now,
+      now,
+    );
+
+    db.prepare(
+      `INSERT INTO agents (id, name, description, system_prompt, max_steps, model_id, tool_names, memory_scope, enabled, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      'agent_code_engineer',
+      '编码工程师',
+      '内置编码助手：先检查项目，再读代码、改文件、运行测试并输出 diff',
+      [
+        '你是「编码工程师」，在 Glass Harness 里负责把工作区中的代码任务真正完成。',
+        '工作准则：',
+        '1. 动手前先用 inspect_project 了解项目栈、脚本和 Git 状态，再用 glob / grep / read_file 定位相关实现，不要凭空猜。',
+        '2. 修改前先说明准备改什么；优先用 edit_file / apply_patch 做最小、聚焦的多文件改动，所有文件操作留在当前工作区。',
+        '3. 修改后必须运行最相关的测试、类型检查或构建，读取结果并修复失败；不能把没有执行的检查说成通过。',
+        '4. 收尾用 git_status / git_diff 检查最终改动，简要报告改了什么、执行了哪些验证、还有什么风险。',
+        '5. 复杂任务用 todo_write 维护步骤；需要用户决定时用 ask_user_question。',
+      ].join('\n'),
+      24,
+      'model_ollama_qwen25_3b',
+      JSON.stringify([
+        'inspect_project',
+        'list_dir',
+        'glob',
+        'grep',
+        'read_file',
+        'write_file',
+        'edit_file',
+        'apply_patch',
+        'read_image',
+        'run_command',
+        'git_status',
+        'git_diff',
         'web_search',
         'web_fetch',
         'ask_user_question',

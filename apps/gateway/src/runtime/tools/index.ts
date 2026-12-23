@@ -1,4 +1,6 @@
 import { evaluateExpression } from './calculator.js';
+import { codingTools } from './coding-tools.js';
+import { computerTool } from './computer-tools.js';
 import { shellTool } from './shell-tool.js';
 import { webTools } from './web-tools.js';
 import { workspaceTools } from './workspace-tools.js';
@@ -172,7 +174,9 @@ const BUILTIN_TOOLS: BuiltinTool[] = [
   CALCULATOR_TOOL,
   CURRENT_TIME_TOOL,
   ...workspaceTools,
+  ...codingTools,
   shellTool,
+  computerTool,
   ...webTools,
   ASK_USER_TOOL,
   TODO_TOOL,
@@ -350,7 +354,7 @@ function patchPaths(patch: string): string[] {
 }
 
 function pathsForPolicy(name: string, args: Record<string, unknown>): string[] {
-  if (['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep'].includes(name)) {
+  if (['read_file', 'write_file', 'edit_file', 'list_dir', 'glob', 'grep', 'git_diff'].includes(name)) {
     return typeof args.path === 'string' && args.path.trim() ? [args.path] : [];
   }
   if (name === 'run_command' && typeof args.cwd === 'string' && args.cwd.trim()) {
@@ -375,6 +379,37 @@ export function summarizeToolCall(name: string, args: Record<string, unknown>): 
       return `应用补丁（${patchPaths(String(args.patch ?? '')).length || '?'} 个文件）`;
     case 'run_command':
       return `运行命令：${str(args.command)}`;
+    case 'inspect_project':
+      return '检查项目结构与 Git 状态';
+    case 'git_status':
+      return '查看 Git 状态';
+    case 'git_diff':
+      return `查看 Git diff${args.staged ? '（暂存区）' : ''}${args.path ? ` · ${str(args.path, 200)}` : ''}`;
+    case 'computer':
+      switch (String(args.action ?? '')) {
+        case 'state':
+          return '读取电脑 / 屏幕状态';
+        case 'screenshot':
+          return '截取当前主屏幕';
+        case 'list_apps':
+          return `查看应用列表（${str(args.scope ?? 'running', 20)}）`;
+        case 'open_app':
+          return `打开应用 ${str(args.app, 80)}`;
+        case 'open_url':
+          return `打开网址 ${str(args.url, 100)}`;
+        case 'click':
+          return `点击 (${str(args.x, 20)}, ${str(args.y, 20)}) · ${str(args.button ?? 'left', 12)} ×${str(args.count ?? 1, 4)}`;
+        case 'drag':
+          return `拖拽 (${str(args.from_x, 20)}, ${str(args.from_y, 20)}) → (${str(args.to_x, 20)}, ${str(args.to_y, 20)})`;
+        case 'scroll':
+          return `滚动 dx=${str(args.delta_x ?? 0, 20)} dy=${str(args.delta_y ?? 0, 20)}`;
+        case 'type':
+          return `输入文本（${String(args.text ?? '').length} 字符）`;
+        case 'key':
+          return `按键 ${str(args.key, 30)}${Array.isArray(args.modifiers) && args.modifiers.length ? ` + ${args.modifiers.map(String).join('+')}` : ''}`;
+        default:
+          return `电脑操作 ${str(args.action, 40)}`;
+      }
     case 'list_dir':
       return `查看目录 ${str(args.path, 200) || '.'}`;
     case 'glob':
@@ -429,6 +464,25 @@ export function evaluateToolPolicy(
   if (tool.requiresWorkspace && !options.workspaceRoot) {
     return { action: 'deny', risk: 'low', summary, reason: '当前对话还没有选择工作区，请先在顶部选择工作区' };
   }
+  if (name === 'computer') {
+    if (options.mode === 'readonly') {
+      return {
+        action: 'deny',
+        risk: 'high',
+        summary,
+        reason: '当前权限模式为「只读」，禁止 Computer Use。请切换到「每步询问」或「自动」。',
+      };
+    }
+    if (options.mode === 'auto') {
+      return { action: 'allow', risk: 'high', summary };
+    }
+    return {
+      action: 'ask',
+      risk: 'high',
+      summary,
+      reason: '电脑操作会直接控制鼠标、键盘或打开应用；每次执行前必须单独确认，不能永久放行。需要连续自主操作时，请显式切换为「自动」。',
+    };
+  }
   if (tool.kind === 'read' || tool.kind === 'state' || tool.kind === 'interactive') {
     return { action: 'allow', risk: 'low', summary };
   }
@@ -471,6 +525,6 @@ export function evaluateToolPolicy(
     action: 'ask',
     risk: tool.kind === 'execute' ? 'medium' : 'low',
     summary,
-    reason: tool.kind === 'execute' ? '需要确认后才能执行命令' : '需要确认后才能修改文件',
+    reason: tool.kind === 'execute' ? '需要确认后才能执行命令或操控电脑' : '需要确认后才能修改文件',
   };
 }

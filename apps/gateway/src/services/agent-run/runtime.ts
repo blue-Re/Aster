@@ -526,7 +526,8 @@ export class AgentRuntime {
             if (action === 'ask') {
               for (const key of this.approvalRuleKeys(name, conversationId, conversation.workspaceId)) {
                 if (this.approvals.findRule(key)) {
-                  if (!(name === 'run_command' && policy.risk === 'high')) action = 'allow';
+                  const oneOffHighRisk = policy.risk === 'high' && (name === 'run_command' || name === 'computer');
+                  if (!oneOffHighRisk) action = 'allow';
                   break;
                 }
               }
@@ -610,18 +611,29 @@ export class AgentRuntime {
           }
 
           let imageDataUrl: string | undefined;
-          if (name === 'read_image' && outcome.ok && outcome.result && typeof outcome.result === 'object') {
+          let imageMessageLabel = '';
+          const returnsImage =
+            name === 'read_image' || (name === 'computer' && String(args.action ?? '') === 'screenshot');
+          if (returnsImage && outcome.ok && outcome.result && typeof outcome.result === 'object') {
             const rawResult = outcome.result as Record<string, unknown>;
             if (typeof rawResult.dataUrl === 'string') {
               imageDataUrl = rawResult.dataUrl;
               const { dataUrl: _dataUrl, ...rest } = rawResult;
+              const fromComputer = name === 'computer';
+              imageMessageLabel = fromComputer
+                ? `computer 截取的当前屏幕（${String(rawResult.file ?? 'screenshot')}）`
+                : `read_image 读取的图片（${String(args.path ?? '')}）`;
               outcome = {
                 ...outcome,
                 result: {
                   ...rest,
                   note: capabilities.includes('vision')
-                    ? '图片将作为多模态输入附在下一轮消息里'
-                    : '当前模型未声明 vision 能力，只返回图片元信息',
+                    ? fromComputer
+                      ? '截图将作为多模态输入附在下一轮消息里'
+                      : '图片将作为多模态输入附在下一轮消息里'
+                    : fromComputer
+                      ? '当前模型未声明 vision 能力，无法查看截图；只返回截图元信息'
+                      : '当前模型未声明 vision 能力，只返回图片元信息',
                 },
               };
             }
@@ -678,7 +690,7 @@ export class AgentRuntime {
             messages.push({
               role: 'user',
               content: [
-                { type: 'text', text: `这是 read_image 读取的图片（${String(args.path ?? '')}）：` },
+                { type: 'text', text: `这是 ${imageMessageLabel}：` },
                 { type: 'image_url', image_url: { url: imageDataUrl } },
               ],
             });

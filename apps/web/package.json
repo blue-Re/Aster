@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "vite build",
+    "test": "tsx --test test/inline.test.ts",
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

@@ -10,7 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, rerunMessage, streamMessage } from '../../api';
+import { api, assetUrl, rerunMessage, streamMessage } from '../../api';
 import { Icon } from '../../components/icons';
 import { Markdown } from '../../components/markdown';
 import { ModelPicker } from '../../components/model-picker';
@@ -464,22 +464,24 @@ function ContextRing({
           )}
         </span>
       )}
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <circle className="ring-bg" cx="10" cy="10" r={radius} />
-        {(plan && planMatchesWindow) || overrideActive ? (
-          <circle
-            className="ring-fill"
-            cx="10"
-            cy="10"
-            r={radius}
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - percentage / 100)}
-            transform="rotate(-90 10 10)"
-          />
-        ) : null}
-      </svg>
+      <span className="context-ring-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 20 20">
+          <circle className="ring-bg" cx="10" cy="10" r={radius} />
+          {(plan && planMatchesWindow) || overrideActive ? (
+            <circle
+              className="ring-fill"
+              cx="10"
+              cy="10"
+              r={radius}
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * (1 - percentage / 100)}
+              transform="rotate(-90 10 10)"
+            />
+          ) : null}
+        </svg>
+      </span>
       <span className="context-ring-label">{label}</span>
-      <Icon name="chevron" size={11} className="context-ring-chevron" />
+      <Icon name="chevron" size={12} className="context-ring-chevron" />
     </button>
   );
 }
@@ -575,6 +577,7 @@ function ToolCard({
   const pending = ok === undefined;
   const record = result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
   const diffText = typeof record?.diff === 'string' ? record.diff : undefined;
+  const screenshotPath = typeof record?.previewPath === 'string' ? record.previewPath : undefined;
   const subagentTasks = name === 'run_subagent' ? extractSubagentTasks(result) : null;
   return (
     <details
@@ -604,8 +607,31 @@ function ToolCard({
         {!pending && subagentTasks ? (
           <SubagentCard tasks={subagentTasks} />
         ) : null}
+        {!pending && !subagentTasks && screenshotPath && (
+          <div className="tool-screenshot">
+            <img
+              src={assetUrl(screenshotPath)}
+              alt="Computer Use 截图"
+              loading="lazy"
+              onError={(event) => {
+                event.currentTarget.closest('.tool-screenshot')?.classList.add('is-missing');
+              }}
+            />
+            <div className="tool-screenshot-caption">
+              主屏幕截图
+              {typeof record?.width === 'number' && typeof record?.height === 'number'
+                ? ` · ${record.width}×${record.height}`
+                : ''}
+            </div>
+          </div>
+        )}
         {!pending && !subagentTasks &&
-          (diffText ? (
+          (screenshotPath ? (
+            <details className="sub-details">
+              <summary>查看截图元信息</summary>
+              <pre>{formatValue(result)}</pre>
+            </details>
+          ) : diffText ? (
             <pre className="diff-view">
               {diffText.split('\n').map((line, index) => (
                 <span
@@ -628,6 +654,97 @@ function ToolCard({
           ) : (
             <pre>{formatValue(result)}</pre>
           ))}
+      </div>
+    </details>
+  );
+}
+
+type ToolViewItem = {
+  key: string;
+  name: string;
+  args: unknown;
+  result?: unknown;
+  ok?: boolean;
+  durationMs?: number;
+  output?: string;
+};
+
+function ToolCollection({ items }: { items: ToolViewItem[] }) {
+  const failedCount = items.filter((item) => item.ok === false).length;
+  const pendingCount = items.filter((item) => item.ok === undefined).length;
+  const [open, setOpen] = useState(failedCount > 0);
+
+  useEffect(() => {
+    if (failedCount > 0) setOpen(true);
+  }, [failedCount]);
+
+  if (items.length === 0) return null;
+  if (items.length === 1) {
+    const item = items[0];
+    return (
+      <div className="tool-list">
+        <ToolCard
+          name={item.name}
+          args={item.args}
+          result={item.result}
+          ok={item.ok}
+          durationMs={item.durationMs}
+          output={item.output}
+        />
+      </div>
+    );
+  }
+
+  const kindCounts = new Map<string, number>();
+  for (const item of items) kindCounts.set(item.name, (kindCounts.get(item.name) ?? 0) + 1);
+  const kinds = [...kindCounts.entries()];
+  const kindSummary = kinds
+    .slice(0, 3)
+    .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+    .join(' · ');
+  const moreKinds = kinds.length > 3 ? ` · +${kinds.length - 3}` : '';
+  const totalDuration = items.reduce(
+    (sum, item) => sum + (typeof item.durationMs === 'number' ? item.durationMs : 0),
+    0,
+  );
+  const currentPending = [...items].reverse().find((item) => item.ok === undefined);
+  const dotState = pendingCount > 0 ? 'pending' : failedCount > 0 ? 'failed' : 'ok';
+
+  return (
+    <details
+      className={`tool-group ${failedCount > 0 && pendingCount === 0 ? 'has-failed' : ''}`}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="tool-group-summary">
+        <span className={`tool-dot ${dotState}`} />
+        <span className="tool-group-title">工具调用 {items.length} 次</span>
+        <span className="tool-group-kinds" title={kinds.map(([name, count]) => `${name} ×${count}`).join(' · ')}>
+          {kindSummary}
+          {moreKinds}
+        </span>
+        <span className="tool-grow" />
+        {failedCount > 0 && (
+          <span className="tool-group-status failed">{failedCount} 个失败</span>
+        )}
+        {currentPending && (
+          <span className="tool-group-status pending">{currentPending.name} 执行中</span>
+        )}
+        {totalDuration > 0 && <span className="tool-duration">{totalDuration} ms</span>}
+        <Icon name="chevron" size={13} className="tool-chevron" />
+      </summary>
+      <div className="tool-group-body">
+        {items.map((item) => (
+          <ToolCard
+            key={item.key}
+            name={item.name}
+            args={item.args}
+            result={item.result}
+            ok={item.ok}
+            durationMs={item.durationMs}
+            output={item.output}
+          />
+        ))}
       </div>
     </details>
   );
@@ -898,18 +1015,16 @@ function TurnView({
           </div>
         ))}
         {turn.toolSteps.length > 0 && (
-          <div className="tool-list">
-            {turn.toolSteps.map((step, index) => (
-              <ToolCard
-                key={`${String(step.callId ?? step.name ?? 'tool')}-${index}`}
-                name={String(step.name ?? 'tool')}
-                args={step.arguments}
-                result={step.result}
-                ok={step.status !== 'failed'}
-                durationMs={typeof step.durationMs === 'number' ? step.durationMs : undefined}
-              />
-            ))}
-          </div>
+          <ToolCollection
+            items={turn.toolSteps.map((step, index) => ({
+              key: `${String(step.callId ?? step.name ?? 'tool')}-${index}`,
+              name: String(step.name ?? 'tool'),
+              args: step.arguments,
+              result: step.result,
+              ok: step.status !== 'failed',
+              durationMs: typeof step.durationMs === 'number' ? step.durationMs : undefined,
+            }))}
+          />
         )}
         {finalText ? (
           <div className="assistant-text">
@@ -1084,19 +1199,17 @@ function LiveTurnView({
       </div>
       <div className="assistant-block">
         {live.tools.length > 0 && (
-          <div className="tool-list">
-            {live.tools.map((tool) => (
-              <ToolCard
-                key={tool.callId}
-                name={tool.name}
-                args={tool.arguments}
-                result={tool.result}
-                ok={tool.ok}
-                durationMs={tool.durationMs}
-                output={tool.output}
-              />
-            ))}
-          </div>
+          <ToolCollection
+            items={live.tools.map((tool) => ({
+              key: tool.callId,
+              name: tool.name,
+              args: tool.arguments,
+              result: tool.result,
+              ok: tool.ok,
+              durationMs: tool.durationMs,
+              output: tool.output,
+            }))}
+          />
         )}
 
         {live.subagents
@@ -1105,49 +1218,63 @@ function LiveTurnView({
             <SubagentCard key={item.callId} tasks={item.tasks} />
           ))}
 
-        {live.approvals.map((approval) => (
-          <div className={`approval-card risk-${approval.risk}`} key={approval.approvalId}>
-            <div className="approval-head">
-              <Icon name="info" size={14} />
-              <strong>需要你的确认</strong>
-              <span className={`risk-tag ${approval.risk}`}>
-                {approval.risk === 'high' ? '高风险' : approval.risk === 'medium' ? '中等风险' : '低风险'}
-              </span>
-            </div>
-            <div className="approval-summary">{approval.summary}</div>
-            {approval.reason && <div className="approval-reason">{approval.reason}</div>}
-            <pre className="approval-args">{formatValue(approval.arguments)}</pre>
-            {approval.decision ? (
-              <div className="approval-done">已选择：{DECISION_LABELS[approval.decision] ?? approval.decision}</div>
-            ) : (
-              <div className="approval-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => onDecide(approval.approvalId, 'allow')}>
-                  允许一次
-                </button>
-                <button className="btn btn-ghost btn-sm" onClick={() => onDecide(approval.approvalId, 'allow_session')}>
-                  本会话总是允许
-                </button>
-                {hasWorkspace && (
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => onDecide(approval.approvalId, 'allow_workspace')}
-                  >
-                    本工作区总是允许
-                  </button>
-                )}
-                <button className="btn btn-ghost btn-sm" onClick={() => onDecide(approval.approvalId, 'allow_global')}>
-                  始终允许
-                </button>
-                <button
-                  className="btn btn-ghost btn-sm danger"
-                  onClick={() => onDecide(approval.approvalId, 'deny')}
-                >
-                  拒绝
-                </button>
+        {live.approvals.map((approval) => {
+          const oneOffOnly =
+            approval.tool === 'computer' || (approval.tool === 'run_command' && approval.risk === 'high');
+          return (
+            <div className={`approval-card risk-${approval.risk}`} key={approval.approvalId}>
+              <div className="approval-head">
+                <Icon name="info" size={14} />
+                <strong>需要你的确认</strong>
+                <span className={`risk-tag ${approval.risk}`}>
+                  {approval.risk === 'high' ? '高风险' : approval.risk === 'medium' ? '中等风险' : '低风险'}
+                </span>
               </div>
-            )}
-          </div>
-        ))}
+              <div className="approval-summary">{approval.summary}</div>
+              {approval.reason && <div className="approval-reason">{approval.reason}</div>}
+              <pre className="approval-args">{formatValue(approval.arguments)}</pre>
+              {approval.decision ? (
+                <div className="approval-done">已选择：{DECISION_LABELS[approval.decision] ?? approval.decision}</div>
+              ) : (
+                <div className="approval-actions">
+                  <button className="btn btn-primary btn-sm" onClick={() => onDecide(approval.approvalId, 'allow')}>
+                    允许一次
+                  </button>
+                  {!oneOffOnly && (
+                    <>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => onDecide(approval.approvalId, 'allow_session')}
+                      >
+                        本会话总是允许
+                      </button>
+                      {hasWorkspace && (
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => onDecide(approval.approvalId, 'allow_workspace')}
+                        >
+                          本工作区总是允许
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => onDecide(approval.approvalId, 'allow_global')}
+                      >
+                        始终允许
+                      </button>
+                    </>
+                  )}
+                  <button
+                    className="btn btn-ghost btn-sm danger"
+                    onClick={() => onDecide(approval.approvalId, 'deny')}
+                  >
+                    拒绝
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
 
         {live.questions.map((question) => (
           <QuestionCard

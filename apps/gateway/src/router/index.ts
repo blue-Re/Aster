@@ -8,6 +8,7 @@ import { RunController } from '../controllers/runs/index.js';
 import { MemoryController } from '../controllers/memory/index.js';
 import { KnowledgeController } from '../controllers/knowledge/index.js';
 import { ToolController } from '../controllers/tools/index.js';
+import { ComputerController } from '../controllers/computer/index.js';
 import { SystemController } from '../controllers/system/index.js';
 import { WorkspaceController } from '../controllers/workspaces/index.js';
 import { ApprovalController } from '../controllers/approvals/index.js';
@@ -28,6 +29,7 @@ export function createRouter() {
   const memory = new MemoryController();
   const knowledge = new KnowledgeController();
   const tools = new ToolController();
+  const computer = new ComputerController();
   const system = new SystemController();
   const workspaces = new WorkspaceController();
   const approvals = new ApprovalController();
@@ -102,6 +104,8 @@ export function createRouter() {
   router.get('/knowledge/search', (ctx) => knowledge.search(ctx));
 
   router.get('/tools', (ctx) => tools.list(ctx));
+  router.get('/computer/status', (ctx) => computer.status(ctx));
+  router.get('/computer/screenshots/:file', (ctx) => computer.screenshot(ctx));
 
   // 四期：MCP 客户端
   router.get('/mcp-servers', (ctx) => mcp.list(ctx));

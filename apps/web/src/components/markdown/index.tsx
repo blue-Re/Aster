@@ -1,53 +1,33 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
+import { parseInline, type InlineToken } from './inline';
 import { parseMarkdown, type MdBlock } from './parse';
 
-const INLINE_PATTERN =
-  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(__[^_\n]+__)|(~~[^~\n]+~~)|(\*[^*\n]+\*)|(_[^_\n]+_)|(\[[^\]\n]+\]\((https?:\/\/[^\s)]+)\))/g;
+function renderInlineTokens(tokens: InlineToken[], keyPrefix: string): ReactNode[] {
+  return tokens.map((token, index) => {
+    const key = `${keyPrefix}-i${index}`;
+    if (token.type === 'code') return <code key={key}>{token.text}</code>;
+    if (token.type === 'strong') {
+      return <strong key={key}>{renderInlineTokens(token.children, key)}</strong>;
+    }
+    if (token.type === 'strike') {
+      return <del key={key}>{renderInlineTokens(token.children, key)}</del>;
+    }
+    if (token.type === 'emphasis') {
+      return <em key={key}>{renderInlineTokens(token.children, key)}</em>;
+    }
+    if (token.type === 'link') {
+      return (
+        <a key={key} href={token.href} target="_blank" rel="noreferrer noopener">
+          {token.text}
+        </a>
+      );
+    }
+    return <Fragment key={key}>{token.text}</Fragment>;
+  });
+}
 
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let index = 0;
-  INLINE_PATTERN.lastIndex = 0;
-
-  while ((match = INLINE_PATTERN.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(<Fragment key={`${keyPrefix}-t${index}`}>{text.slice(lastIndex, match.index)}</Fragment>);
-    }
-    const token = match[0];
-    const key = `${keyPrefix}-i${index}`;
-    index += 1;
-
-    if (token.startsWith('`')) {
-      nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
-    } else if (token.startsWith('**') || token.startsWith('__')) {
-      nodes.push(<strong key={key}>{renderInline(token.slice(2, -2), key)}</strong>);
-    } else if (token.startsWith('~~')) {
-      nodes.push(<del key={key}>{renderInline(token.slice(2, -2), key)}</del>);
-    } else if (token.startsWith('*') || token.startsWith('_')) {
-      nodes.push(<em key={key}>{renderInline(token.slice(1, -1), key)}</em>);
-    } else if (token.startsWith('[')) {
-      const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
-      if (linkMatch) {
-        nodes.push(
-          <a key={key} href={linkMatch[2]} target="_blank" rel="noreferrer noopener">
-            {linkMatch[1]}
-          </a>,
-        );
-      } else {
-        nodes.push(<Fragment key={key}>{token}</Fragment>);
-      }
-    } else {
-      nodes.push(<Fragment key={key}>{token}</Fragment>);
-    }
-    lastIndex = match.index + token.length;
-  }
-
-  if (lastIndex < text.length) {
-    nodes.push(<Fragment key={`${keyPrefix}-tail`}>{text.slice(lastIndex)}</Fragment>);
-  }
-  return nodes;
+  return renderInlineTokens(parseInline(text), keyPrefix);
 }
 
 function renderLines(text: string, keyPrefix: string): ReactNode[] {

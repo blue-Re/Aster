@@ -79,11 +79,18 @@ run_started → context（plan + 可选 compaction） → message_delta* → [to
 ## 工具 / 工作区 / 审批（二期）
 
 - 工作区：`workspaces` 表 + `conversations.workspace_id`；文件工具只接受工作区内路径（`resolveWorkspacePath`：`path.relative` + `realpathSync` 检查，防 `..` 与符号链接逃逸）。
-- 内置工具：`calculator`、`current_time`、`list_dir`、`glob`、`grep`、`read_file`、`write_file`、`edit_file`、`apply_patch`（unified diff）、`run_command`（zsh -lc，环境变量白名单，超时 / 进程组回收，输出 60KB 截断 + spill 文件）、`ask_user_question`、`todo_write`。
+- 内置工具：`calculator`、`current_time`、`inspect_project`、`list_dir`、`glob`、`grep`、`read_file`、`write_file`、`edit_file`、`apply_patch`（unified diff）、`run_command`（zsh -lc，环境变量白名单，超时 / 进程组回收，输出 60KB 截断 + spill 文件）、`git_status`、`git_diff`、`web_search`、`web_fetch`、`read_image`、`ask_user_question`、`todo_write`、`load_skill`、`run_subagent`、`computer`。
 - 执行管线：JSON 解析 → schema 校验 → `evaluateToolPolicy`（readonly / ask / auto；越界与危险命令 → ask(high)）→ 审批（`approval_request` SSE ↔ `POST /api/runs/:id/approvals/:approvalId`；`approvals` / `approval_rules` 表）→ 执行（`tool_output` 流式输出）→ `tool_result`（含 fileChanges）→ 写入 `runs.steps` 与 `file_changes`。
 - 工具调用逐个顺序执行，便于审批与结果可预测。`ask_user_question` 与 `todo_write` 由 runtime 特殊处理（`question` / `todo` SSE 事件）。
 - 改动回滚：`POST /api/runs/:id/rollback` 按 `file_changes.before_content` 逆序恢复；新建文件删除。
 - 上下文：`@file` / `@dir` / `@conv:<id>` 引用注入；`planMode` 时工具列表置空并附加计划指令；`TOOL_RESULT_MAX_CHARS`（默认 8000）可配。
+
+## Computer Use / 编码闭环（v1.1）
+
+- **编码工具**：`inspect_project` 读取语言分布、项目清单、package scripts、依赖技术栈和 Git 信息；`git_status` / `git_diff` 只读查看分支、工作区状态与 unified diff。内置「编码工程师」助手由迁移 v11 与新库种子共同提供。
+- **Computer Use**：`computer` 是统一入口（`state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key`）。macOS 通过系统 `osascript`（CoreGraphics / System Events）发送输入、`screencapture` 抓主屏；不依赖第三方工具。
+- **截图与视觉**：截图存 `<dataDir>/computer-screenshots`（保留最近 40 张）；工具结果先移除 `dataUrl`，再由 runtime 仅对声明 `vision` 的模型追加 `image_url` 消息；SSE / trace 保留 `previewPath` 与元信息，Web 通过 `/api/computer/screenshots/:file` 预览。
+- **权限策略**：`computer` 的只读模式直接拒绝；每步询问模式返回 high risk ask，runtime 禁止用已保存的会话 / 工作区 / 全局规则绕过；自动模式直接执行。`GET /api/computer/status` 返回平台、屏幕、当前应用与辅助功能权限诊断。
 
 ## 桌面端（Electron）
 

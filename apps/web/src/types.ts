@@ -249,6 +249,25 @@ export type ToolInfo = {
   requiresWorkspace?: boolean;
 };
 
+export type ComputerStatus = {
+  supported: boolean;
+  platform: string;
+  osascriptAvailable: boolean;
+  screencaptureAvailable: boolean;
+  accessibilityTrusted: boolean | null;
+  screen: {
+    originX: number;
+    originY: number;
+    width: number;
+    height: number;
+    scale: number;
+    pixelWidth: number;
+    pixelHeight: number;
+  } | null;
+  activeApp: string | null;
+  hint: string;
+};
+
 export type Workspace = {
   id: string;
   path: string;

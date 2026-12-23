@@ -1,5 +1,28 @@
 # Changelog
 
+## 未发布 — v1.1 Computer Use + 编码闭环
+
+### 新增
+
+- **Computer Use**：统一 `computer` 工具（`state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key`）；macOS 使用系统 `screencapture`、CoreGraphics 与 System Events；截图本地保存、工具卡片预览，并在 vision 模型下一轮作为多模态输入回传。
+- **Computer Use 安全**：只读拒绝、每步询问逐次确认且不可永久放行、自动模式直接执行；`GET /api/computer/status` 返回平台 / 屏幕 / 当前应用 / 辅助功能权限提示；`/api/computer/screenshots/:file` 提供受限本地预览。
+- **编码闭环**：内置「编码工程师」助手（24 步，迁移 v11 / 新库种子）；新增 `inspect_project`、`git_status`、`git_diff`；欢迎页新增 3 个工作区编码模板；设置 → 助手新增「编码助手预设」；设置 → 工具增加编码与 Computer Use 状态说明。
+- **模型能力选择器优化**：统一横向卡片、勾选图标、焦点态与宽 / 窄屏响应式布局，修复文字竖排和截断。
+- **工具调用收纳优化**：同一轮出现 2 次以上工具调用时，默认收敛为一条摘要（调用次数、类型分布、总耗时、执行中 / 失败状态），点击后展开逐次工具卡片；单次调用保持原样，失败会自动展开，避免长链路把消息区域完全铺满。
+- **上下文窗口控件优化**：对齐模型选择器的 30px 高度、圆角与横向留白，把进度环收纳进 21px 图标底座；自定义窗口只轻量强调边框和图标，不再整块填充橙色，打开态、悬浮详情、键盘聚焦态保持清晰。
+
+### 修复
+
+- **云端模型对话黑屏 / 渲染进程崩溃**：根因是行内 Markdown 渲染器在递归解析 `**粗体**` 时复用同一个带 `/g` 的全局正则，内层解析重置 `lastIndex`，外层反复匹配同一段文本并耗尽内存。现改为每次解析创建独立正则实例，并增加递归深度保护与安全链接解析；DeepSeek 等云端模型返回粗体、行内代码、链接或流式片段时不再崩溃。补充 4 个 Web Markdown 回归测试。
+
+### 验证
+
+- `pnpm test`：网关 57 / 57 + Web Markdown 4 / 4、`pnpm build`、`pnpm lint` 通过。
+- 复现与回归：修复前加载 DeepSeek 粗体回复会触发 Chromium `Target crashed` / V8 OOM；修复后同一会话在 Playwright 中正常渲染（粗体标题、列表、行内代码与引用来源均正常），Node SSR 渲染同一 530 字回复耗时约 3ms。
+- macOS 真实 smoke：`computer state / list_apps / screenshot` 通过，视觉截图回传、审批拒绝、编码闭环与回滚有集成测试。
+- Playwright 实测：模型能力按钮宽 / 窄布局、勾选 / 取消与焦点态，编码助手预设、欢迎页编码模板与工具页状态展示；5 次工具调用默认折叠为摘要条，展开后逐项可继续查看参数 / 输出，模拟失败时摘要自动展开。
+- 未在自动化中向用户当前桌面真实发送点击 / 拖拽 / 键盘事件；Windows / Linux Computer Use 尚未实现。
+
 ## 未发布 — 对话控制与信息架构优化
 
 ### 新增
