@@ -1,4 +1,5 @@
 import type { Context } from 'koa';
+import { replayRunSchema } from '@agent-harness/contracts';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { getDb } from '../../db.js';
@@ -6,6 +7,7 @@ import { FileChangeRepository } from '../../repositories/file-changes.js';
 import { RunRepository } from '../../repositories/runs.js';
 import { errorMessage } from '../../runtime/errors.js';
 import { cancelRun } from '../../services/agent-run/registry.js';
+import { replayRun } from '../../services/evals/service.js';
 
 function describeStep(step: any): string {
   switch (step?.type) {
@@ -35,6 +37,12 @@ function describeStep(step: any): string {
         .join(' / ')}`;
     case 'memory':
       return `- **记忆**：写入 / 更新 ${(step.items ?? []).length} 条`;
+    case 'subagent': {
+      const tasks = Array.isArray(step.tasks) ? (step.tasks as any[]) : [];
+      return `- **子 agent**：${tasks
+        .map((task) => `${task.title ?? '子任务'}（${task.ok ? '完成' : '失败'}）`)
+        .join('、')}`;
+    }
     case 'context_trim':
       return `- **上下文裁剪**：省略 ${step.droppedGroups ?? 0} 组`;
     default:
@@ -50,7 +58,8 @@ export class RunController {
     const limit = typeof ctx.query.limit === 'string' ? Number(ctx.query.limit) || 20 : 20;
     const conversationId = typeof ctx.query.conversationId === 'string' ? ctx.query.conversationId : undefined;
     const agentId = typeof ctx.query.agentId === 'string' ? ctx.query.agentId : undefined;
-    ctx.body = { items: this.repository.list({ conversationId, agentId, limit }) };
+    const parentRunId = typeof ctx.query.parentRunId === 'string' ? ctx.query.parentRunId : undefined;
+    ctx.body = { items: this.repository.list({ conversationId, agentId, parentRunId, limit }) };
   }
 
   async get(ctx: Context) {
@@ -113,6 +122,13 @@ export class RunController {
     ctx.set('Content-Type', 'text/markdown; charset=utf-8');
     ctx.set('Content-Disposition', `attachment; filename="run-${run.id}.md"`);
     ctx.body = lines.join('\n');
+  }
+
+  /** POST /api/runs/:id/replay —— 用相同输入在新会话里回放一次并对比结果 */
+  async replay(ctx: Context) {
+    const parsed = replayRunSchema.safeParse(ctx.request.body ?? undefined);
+    if (!parsed.success) ctx.throw(400, parsed.error.message);
+    ctx.body = await replayRun(getDb(), ctx.params.id, parsed.data ?? {});
   }
 
   /** POST /api/runs/:id/rollback —— 把本次运行改动过的文件恢复到运行前 */

@@ -11,6 +11,10 @@ import { ToolController } from '../controllers/tools/index.js';
 import { SystemController } from '../controllers/system/index.js';
 import { WorkspaceController } from '../controllers/workspaces/index.js';
 import { ApprovalController } from '../controllers/approvals/index.js';
+import { McpController } from '../controllers/mcp/index.js';
+import { CommandController, RuleController, SkillController } from '../controllers/extensions/index.js';
+import { AutomationController } from '../controllers/automations/index.js';
+import { EvalController } from '../controllers/evals/index.js';
 
 export function createRouter() {
   const router = new Router({ prefix: '/api' });
@@ -26,6 +30,12 @@ export function createRouter() {
   const system = new SystemController();
   const workspaces = new WorkspaceController();
   const approvals = new ApprovalController();
+  const mcp = new McpController();
+  const skills = new SkillController();
+  const commands = new CommandController();
+  const rules = new RuleController();
+  const automations = new AutomationController();
+  const evals = new EvalController();
 
   router.get('/health', (ctx) => health.get(ctx));
 
@@ -53,6 +63,7 @@ export function createRouter() {
   router.post('/conversations/:id/compact', (ctx) => conversations.compact(ctx));
   router.patch('/conversations/:id', (ctx) => conversations.update(ctx));
   router.delete('/conversations/:id', (ctx) => conversations.remove(ctx));
+  router.post('/conversations/:id/clear', (ctx) => conversations.clear(ctx));
   router.post('/conversations/:id/messages', (ctx) => messages.send(ctx));
   router.post('/conversations/:id/messages/:messageId/rerun', (ctx) => messages.rerun(ctx));
 
@@ -61,6 +72,7 @@ export function createRouter() {
   router.post('/runs/:id/cancel', (ctx) => runs.cancel(ctx));
   router.get('/runs/:id/export', (ctx) => runs.exportTrace(ctx));
   router.post('/runs/:id/rollback', (ctx) => runs.rollback(ctx));
+  router.post('/runs/:id/replay', (ctx) => runs.replay(ctx));
   router.post('/runs/:id/approvals/:approvalId', (ctx) => approvals.decide(ctx));
   router.post('/runs/:id/questions/:questionId', (ctx) => approvals.answer(ctx));
 
@@ -88,6 +100,51 @@ export function createRouter() {
   router.get('/knowledge/search', (ctx) => knowledge.search(ctx));
 
   router.get('/tools', (ctx) => tools.list(ctx));
+
+  // 四期：MCP 客户端
+  router.get('/mcp-servers', (ctx) => mcp.list(ctx));
+  router.post('/mcp-servers/test', (ctx) => mcp.test(ctx));
+  router.post('/mcp-servers', (ctx) => mcp.create(ctx));
+  router.get('/mcp-servers/:id', (ctx) => mcp.get(ctx));
+  router.patch('/mcp-servers/:id', (ctx) => mcp.update(ctx));
+  router.delete('/mcp-servers/:id', (ctx) => mcp.remove(ctx));
+  router.post('/mcp-servers/:id/refresh', (ctx) => mcp.refresh(ctx));
+  router.get('/mcp-servers/:id/resources', (ctx) => mcp.resources(ctx));
+  router.post('/mcp-servers/:id/resources/read', (ctx) => mcp.readResource(ctx));
+
+  // 四期：技能 / 自定义命令 / 规则
+  router.get('/skills', (ctx) => skills.list(ctx));
+  router.post('/skills', (ctx) => skills.create(ctx));
+  router.post('/skills/:id/toggle', (ctx) => skills.toggle(ctx));
+  router.delete('/skills/:id', (ctx) => skills.remove(ctx));
+  router.get('/commands', (ctx) => commands.list(ctx));
+  router.post('/commands', (ctx) => commands.save(ctx));
+  router.delete('/commands/:name', (ctx) => commands.remove(ctx));
+  router.get('/rules', (ctx) => rules.list(ctx));
+  router.put('/rules/user', (ctx) => rules.saveUser(ctx));
+  router.put('/rules/settings', (ctx) => rules.setSettings(ctx));
+
+  // 四期：自动化
+  router.get('/automations', (ctx) => automations.list(ctx));
+  router.post('/automations', (ctx) => automations.create(ctx));
+  router.patch('/automations/:id', (ctx) => automations.update(ctx));
+  router.delete('/automations/:id', (ctx) => automations.remove(ctx));
+  router.post('/automations/:id/run', (ctx) => automations.run(ctx));
+  router.get('/automations/:id/runs', (ctx) => automations.runs(ctx));
+
+  // 四期：评测
+  router.get('/eval-suites', (ctx) => evals.listSuites(ctx));
+  router.post('/eval-suites', (ctx) => evals.createSuite(ctx));
+  router.patch('/eval-suites/:id', (ctx) => evals.updateSuite(ctx));
+  router.delete('/eval-suites/:id', (ctx) => evals.removeSuite(ctx));
+  router.get('/eval-suites/:id/cases', (ctx) => evals.listCases(ctx));
+  router.post('/eval-suites/:id/cases', (ctx) => evals.createCase(ctx));
+  router.post('/eval-suites/:id/run', (ctx) => evals.runSuite(ctx));
+  router.patch('/eval-cases/:id', (ctx) => evals.updateCase(ctx));
+  router.delete('/eval-cases/:id', (ctx) => evals.removeCase(ctx));
+  router.get('/eval-runs', (ctx) => evals.listRuns(ctx));
+  router.get('/eval-runs/:id', (ctx) => evals.getRun(ctx));
+  router.get('/eval-runs/:id/report', (ctx) => evals.report(ctx));
 
   router.get('/workspaces', (ctx) => workspaces.list(ctx));
   router.post('/workspaces', (ctx) => workspaces.create(ctx));
