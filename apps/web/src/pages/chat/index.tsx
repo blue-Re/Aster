@@ -13,10 +13,17 @@ import { Icon } from '../../components/icons';
 import { Markdown } from '../../components/markdown';
 import { Select } from '../../components/select';
 import { FilesPanel, WorkspaceModal } from '../../components/workspace-panels';
+import {
+  BUILTIN_COMMANDS,
+  expandCommandTemplate,
+  parseSlashInput,
+  slashQueryOf,
+} from '../../lib/commands';
 import { formatTokenUnit, formatTokenWithUnit } from '../../lib/tokens';
 import { useAppData } from '../../state/app';
 import { getPref, removePref, setPref } from '../../state/prefs';
 import type {
+  CommandInfo,
   ContextPlan,
   ConversationDetail,
   FileChangeSummary,
@@ -65,11 +72,24 @@ type LiveQuestion = {
   answer?: string;
 };
 
+type SubagentTaskSummary = {
+  title: string;
+  ok: boolean;
+  output: string;
+  error?: string;
+  subRunId?: string;
+  durationMs?: number;
+  steps?: number;
+};
+
+type LiveSubagent = { callId: string; tasks: SubagentTaskSummary[] };
+
 type LiveTurn = {
   input: string;
   runId?: string;
   text: string;
   tools: LiveToolCall[];
+  subagents: LiveSubagent[];
   approvals: LiveApproval[];
   questions: LiveQuestion[];
   todos: TodoItem[];
@@ -218,6 +238,14 @@ function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn
       };
     case 'todo':
       return { ...current, todos: streamEvent.items };
+    case 'subagent':
+      return {
+        ...current,
+        subagents: [
+          ...current.subagents.filter((item) => item.callId !== streamEvent.callId),
+          { callId: streamEvent.callId, tasks: streamEvent.tasks },
+        ],
+      };
     case 'memory':
       return { ...current, memoryItems: streamEvent.items };
     case 'usage':
@@ -369,6 +397,58 @@ function ContextMeter({ plan }: { plan?: ContextPlan }) {
   );
 }
 
+function extractSubagentTasks(result: unknown): SubagentTaskSummary[] | null {
+  if (!result || typeof result !== 'object') return null;
+  const tasks = (result as Record<string, unknown>).tasks;
+  if (!Array.isArray(tasks)) return null;
+  const parsed = tasks
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => {
+      const record = item as Record<string, unknown>;
+      return {
+        title: String(record.title ?? '子任务'),
+        ok: Boolean(record.ok),
+        output: String(record.output ?? ''),
+        ...(typeof record.error === 'string' ? { error: record.error } : {}),
+        ...(typeof record.subRunId === 'string' ? { subRunId: record.subRunId } : {}),
+        ...(typeof record.durationMs === 'number' ? { durationMs: record.durationMs } : {}),
+        ...(typeof record.steps === 'number' ? { steps: record.steps } : {}),
+      };
+    });
+  return parsed.length > 0 ? parsed : null;
+}
+
+function SubagentCard({ tasks }: { tasks: SubagentTaskSummary[] }) {
+  const doneCount = tasks.filter((task) => task.ok).length;
+  return (
+    <div className="subagent-card">
+      <div className="subagent-head">
+        <Icon name="spark" size={13} />
+        <strong>子 agent 结果</strong>
+        <span className="subagent-count">
+          {doneCount}/{tasks.length} 完成 · 独立上下文 · 只读工具
+        </span>
+      </div>
+      <div className="subagent-list">
+        {tasks.map((task, index) => (
+          <details className="subagent-item" key={`${task.title}-${index}`} open={!task.ok}>
+            <summary>
+              <span className={`tool-dot ${task.ok ? 'ok' : 'failed'}`} />
+              <span className="subagent-title">{task.title}</span>
+              <span className="subagent-meta">
+                {typeof task.durationMs === 'number' ? `${task.durationMs} ms` : ''}
+                {typeof task.steps === 'number' ? ` · ${task.steps} 步` : ''}
+              </span>
+              <Icon name="chevron" size={12} className="tool-chevron" />
+            </summary>
+            <pre className="subagent-output">{task.ok ? task.output || '（无输出）' : task.error ?? task.output ?? '失败'}</pre>
+          </details>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ToolCard({
   name,
   args,
@@ -387,6 +467,7 @@ function ToolCard({
   const pending = ok === undefined;
   const record = result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
   const diffText = typeof record?.diff === 'string' ? record.diff : undefined;
+  const subagentTasks = name === 'run_subagent' ? extractSubagentTasks(result) : null;
   return (
     <details
       className={`tool-card ${ok === false ? 'is-failed' : ''}`}
@@ -412,7 +493,10 @@ function ToolCard({
             {name}({formatValue(args)})
           </code>
         </div>
-        {!pending &&
+        {!pending && subagentTasks ? (
+          <SubagentCard tasks={subagentTasks} />
+        ) : null}
+        {!pending && !subagentTasks &&
           (diffText ? (
             <pre className="diff-view">
               {diffText.split('\n').map((line, index) => (
@@ -505,6 +589,10 @@ function describeRunStep(step: RunStep): string {
     }
     case 'memory':
       return `记忆：写入 / 更新 ${((step.items as MemoryEventItem[] | undefined) ?? []).length} 条`;
+    case 'subagent': {
+      const tasks = (step.tasks as SubagentTaskSummary[] | undefined) ?? [];
+      return `子 agent：${tasks.map((task) => `${task.title}（${task.ok ? '完成' : '失败'}）`).join('、')}`;
+    }
     case 'context_trim':
       return `上下文裁剪：省略 ${String(step.droppedGroups ?? 0)} 组`;
     default:
@@ -514,8 +602,25 @@ function describeRunStep(step: RunStep): string {
 
 function RunDetails({ turn }: { turn: PersistedTurn }) {
   const run = turn.run;
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [replayError, setReplayError] = useState('');
   if (!run) return null;
+
+  const replay = async () => {
+    if (replaying) return;
+    setReplayError('');
+    setReplaying(true);
+    try {
+      const result = await api.replayRun(run.id, {});
+      navigate(`/chat/${result.replay.conversationId}`);
+    } catch (reason: any) {
+      setReplayError(reason?.message ?? '回放失败');
+    } finally {
+      setReplaying(false);
+    }
+  };
   const duration =
     run.startedAt && run.completedAt
       ? Math.max(0, new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime())
@@ -583,6 +688,17 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
           >
             <span>JSON</span>
           </button>
+          <button
+            className="msg-action"
+            type="button"
+            onClick={() => void replay()}
+            disabled={replaying}
+            title="用相同输入在新会话里重新执行一次，对比当前模型表现"
+          >
+            <Icon name="refresh" size={12} />
+            <span>{replaying ? '回放中…' : '回放'}</span>
+          </button>
+          {replayError && <span className="run-replay-error">{replayError}</span>}
         </div>
       </div>
     </details>
@@ -875,6 +991,12 @@ function LiveTurnView({
           </div>
         )}
 
+        {live.subagents
+          .filter((item) => !live.tools.some((tool) => tool.callId === item.callId && tool.ok !== undefined))
+          .map((item) => (
+            <SubagentCard key={item.callId} tasks={item.tasks} />
+          ))}
+
         {live.approvals.map((approval) => (
           <div className={`approval-card risk-${approval.risk}`} key={approval.approvalId}>
             <div className="approval-head">
@@ -1015,6 +1137,9 @@ export function ChatPage() {
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBase[]>([]);
   const [windowInput, setWindowInput] = useState('');
+  const [commands, setCommands] = useState<CommandInfo[]>([]);
+  const [slashClosedFor, setSlashClosedFor] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1076,6 +1201,22 @@ export function ChatPage() {
       .then(setKnowledgeBases)
       .catch(() => setKnowledgeBases([]));
   }, []);
+
+  // 自定义斜杠命令：用户级 + 当前工作区项目级
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .commands(currentWorkspaceId || undefined)
+      .then((items) => {
+        if (!cancelled) setCommands(items);
+      })
+      .catch(() => {
+        if (!cancelled) setCommands([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentWorkspaceId]);
 
   useEffect(() => {
     if (conversation) {
@@ -1161,6 +1302,8 @@ export function ChatPage() {
 
   const handleInput = (value: string) => {
     setInput(value);
+    setSlashClosedFor(null);
+    setSlashIndex(0);
     const atIndex = value.lastIndexOf('@');
     if (atIndex !== -1 && (atIndex === 0 || /\s/.test(value[atIndex - 1]))) {
       const tail = value.slice(atIndex + 1);
@@ -1207,6 +1350,44 @@ export function ChatPage() {
     setMention(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
+
+  // ---- 斜杠命令：输入 / 时弹出候选（内置 6 个 + 用户 / 项目自定义命令） ----
+  const slashQuery = slashQueryOf(input);
+  const slashCandidates = useMemo(() => {
+    if (slashQuery === null || slashClosedFor === slashQuery) {
+      return [] as Array<{
+        key: string;
+        name: string;
+        description: string;
+        argumentHint: string;
+        scope: 'builtin' | 'user' | 'project';
+        template: string;
+      }>;
+    }
+    const builtin = BUILTIN_COMMANDS.filter((item) => item.name.startsWith(slashQuery)).map((item) => ({
+      key: `builtin:${item.name}`,
+      name: item.name,
+      description: item.description,
+      argumentHint: item.argumentHint,
+      scope: 'builtin' as const,
+      template: '',
+    }));
+    const custom = commands
+      .filter((item) => item.name.toLowerCase().startsWith(slashQuery))
+      .map((item) => ({
+        key: `custom:${item.scope}:${item.name}`,
+        name: item.name,
+        description: item.description || '自定义命令',
+        argumentHint: item.argumentHint,
+        scope: item.scope,
+        template: item.template,
+      }));
+    return [...builtin, ...custom].slice(0, 12);
+  }, [slashQuery, slashClosedFor, commands]);
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slashQuery]);
 
   const reloadDetail = useCallback(async () => {
     if (!activeId) return;
@@ -1471,7 +1652,16 @@ export function ChatPage() {
     setRunning(true);
     setStopping(false);
     stickRef.current = true;
-    setLive({ input: text, text: '', tools: [], approvals: [], questions: [], todos: [], status: 'streaming' });
+    setLive({
+      input: text,
+      text: '',
+      tools: [],
+      subagents: [],
+      approvals: [],
+      questions: [],
+      todos: [],
+      status: 'streaming',
+    });
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -1547,9 +1737,151 @@ export function ChatPage() {
     );
   };
 
+  const runSlashCommand = async (name: string, args: string): Promise<boolean> => {
+    if (name === 'new') {
+      handleInput('');
+      navigate('/chat');
+      return true;
+    }
+    if (name === 'compact') {
+      handleInput('');
+      if (!activeId) {
+        setNotice('当前没有对话，无需压缩上下文');
+        return true;
+      }
+      setCompacting(true);
+      try {
+        const result = await api.compactConversation(activeId);
+        if (result.summarized) setNotice(`已压缩 ${result.messageCount} 条历史消息为摘要`);
+        else setNotice('没有新的历史消息需要压缩');
+        await reloadDetail();
+      } catch (reason: any) {
+        setError(reason?.message ?? '压缩上下文失败');
+      } finally {
+        setCompacting(false);
+      }
+      return true;
+    }
+    if (name === 'plan') {
+      if (args) {
+        await submitText(args, { planMode: true });
+      } else {
+        const next = !planMode;
+        setPlanMode(next);
+        setNotice(next ? '已开启计划模式：只输出计划，不调用工具' : '已关闭计划模式');
+        handleInput('');
+      }
+      return true;
+    }
+    if (name === 'model') {
+      handleInput('');
+      if (!args) {
+        setNotice(`可用模型：${models.map((item) => item.name).join('、') || '未配置模型'}（用法：/model <模型名>）`);
+        return true;
+      }
+      const keyword = args.toLowerCase();
+      const match =
+        models.find((item) => item.id.toLowerCase() === keyword) ??
+        models.find((item) => item.name.toLowerCase() === keyword) ??
+        models.find((item) => item.name.toLowerCase().includes(keyword));
+      if (!match) {
+        setError(`没有找到模型「${args}」。可用模型：${models.map((item) => item.name).join('、')}`);
+        return true;
+      }
+      await changeModel(match.id);
+      setNotice(`已切换模型：${match.name}`);
+      return true;
+    }
+    if (name === 'agent') {
+      handleInput('');
+      if (!args) {
+        setNotice(`可用助手：${agents.map((item) => item.name).join('、')}（用法：/agent <助手名>）`);
+        return true;
+      }
+      const keyword = args.toLowerCase();
+      const match =
+        agents.find((item) => item.id.toLowerCase() === keyword) ??
+        agents.find((item) => item.name.toLowerCase() === keyword) ??
+        agents.find((item) => item.name.toLowerCase().includes(keyword));
+      if (!match) {
+        setError(`没有找到助手「${args}」。可用助手：${agents.map((item) => item.name).join('、')}`);
+        return true;
+      }
+      if (!conversation) {
+        setPref('defaultAgentId', match.id);
+        setNotice(`新对话将使用助手：${match.name}`);
+        return true;
+      }
+      try {
+        await api.updateConversation(conversation.id, { agentId: match.id });
+        await reloadDetail();
+        void refreshConversations();
+        setNotice(`已切换助手：${match.name}`);
+      } catch (reason: any) {
+        setError(reason?.message ?? '切换助手失败');
+      }
+      return true;
+    }
+    if (name === 'clear') {
+      handleInput('');
+      if (!activeId) return true;
+      try {
+        await api.clearConversation(activeId);
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                messages: [],
+                runs: [],
+                conversation: { ...prev.conversation, summary: null, summaryUntilSeq: 0 },
+              }
+            : prev,
+        );
+        void refreshConversations();
+        setNotice('已清空当前对话的历史消息');
+      } catch (reason: any) {
+        setError(reason?.message ?? '清空对话失败');
+      }
+      return true;
+    }
+    const custom = commands.find((item) => item.name.toLowerCase() === name);
+    if (custom) {
+      const expanded = expandCommandTemplate(custom.template, args).trim();
+      handleInput('');
+      if (!expanded) {
+        setError(`命令 /${custom.name} 展开后为空`);
+        return true;
+      }
+      await submitText(expanded, { planMode });
+      return true;
+    }
+    setError(`未知命令：/${name}。输入 / 查看可用命令`);
+    return true;
+  };
+
+  const selectSlashCandidate = (candidate: (typeof slashCandidates)[number]) => {
+    if (candidate.scope === 'builtin' && ['new', 'compact', 'clear'].includes(candidate.name)) {
+      void runSlashCommand(candidate.name, '');
+      return;
+    }
+    if (candidate.scope === 'builtin' && candidate.name === 'plan' && planMode) {
+      setPlanMode(false);
+      setNotice('已关闭计划模式');
+      handleInput('');
+      return;
+    }
+    handleInput(`/${candidate.name} `);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (running || !input.trim()) return;
+    const parsed = parseSlashInput(input);
+    if (parsed) {
+      await runSlashCommand(parsed.name, parsed.args);
+      return;
+    }
     await submitText(input, { planMode });
   };
 
@@ -1611,6 +1943,29 @@ export function ChatPage() {
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashCandidates.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setSlashIndex((index) => (index + 1) % slashCandidates.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setSlashIndex((index) => (index - 1 + slashCandidates.length) % slashCandidates.length);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSlashClosedFor(slashQuery);
+        return;
+      }
+      if ((event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) || event.key === 'Tab') {
+        event.preventDefault();
+        const candidate = slashCandidates[Math.min(slashIndex, slashCandidates.length - 1)];
+        if (candidate) selectSlashCandidate(candidate);
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void send();
@@ -1775,6 +2130,34 @@ export function ChatPage() {
       </div>
 
       <div className="composer-wrap">
+        {slashCandidates.length > 0 && (
+          <div className="mention-popover slash-popover" role="listbox" aria-label="斜杠命令">
+            {slashCandidates.map((candidate, index) => (
+              <button
+                key={candidate.key}
+                type="button"
+                role="option"
+                aria-selected={index === slashIndex}
+                className={`mention-item ${index === slashIndex ? 'active' : ''}`}
+                onMouseEnter={() => setSlashIndex(index)}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  selectSlashCandidate(candidate);
+                }}
+              >
+                <span className="mention-label">
+                  /{candidate.name}
+                  {candidate.argumentHint ? ` ${candidate.argumentHint}` : ''}
+                </span>
+                <span className="mention-hint">
+                  {candidate.scope === 'builtin'
+                    ? candidate.description
+                    : `${candidate.scope === 'project' ? '项目' : '用户'}命令 · ${candidate.description}`}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         {mention && mentionCandidates.length > 0 && (
           <div className="mention-popover">
             {mentionCandidates.map((candidate) => (
@@ -2009,7 +2392,7 @@ export function ChatPage() {
           </div>
         </form>
         <div className="composer-hint">
-          Enter 发送 · Shift + Enter 换行 · @ 引用文件 / 会话 / 知识库（@memory:关键词 引用记忆）· 计划模式只出方案不执行
+          Enter 发送 · Shift + Enter 换行 · / 使用命令 · @ 引用文件 / 会话 / 知识库（@memory:关键词 引用记忆）· 计划模式只出方案不执行
         </div>
       </div>
 

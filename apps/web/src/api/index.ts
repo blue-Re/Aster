@@ -1,16 +1,28 @@
 import type {
   Agent,
+  Automation,
+  AutomationRun,
+  CommandInfo,
   Conversation,
   ConversationDetail,
   DiscoveredModel,
+  EvalCase,
+  EvalRun,
+  EvalSuite,
   Health,
   KnowledgeBase,
   KnowledgeDocument,
   KnowledgeEmbeddingStatus,
   KnowledgeHit,
+  McpResourceInfo,
+  McpServer,
+  McpTestResult,
   MemoryItem,
   Model,
+  ReplayResult,
+  RuleItem,
   Run,
+  SkillInfo,
   StreamEvent,
   ToolInfo,
   Workspace,
@@ -123,6 +135,7 @@ export const api = {
       title?: string;
       archived?: boolean;
       pinned?: boolean;
+      agentId?: string;
       modelId?: string | null;
       workspaceId?: string | null;
       permissionMode?: 'readonly' | 'ask' | 'auto';
@@ -139,6 +152,8 @@ export const api = {
       json('POST'),
     ),
   deleteConversation: (id: string) => request<void>(`/conversations/${id}`, json('DELETE')),
+  clearConversation: (id: string) =>
+    request<{ ok: boolean; conversation: Conversation }>(`/conversations/${id}/clear`, json('POST')),
   exportConversation: async (id: string, format: 'markdown' | 'json' = 'markdown') => {
     const response = await fetch(`${apiBase()}/conversations/${id}/export?format=${format}`);
     if (!response.ok) throw new Error(`导出失败（${response.status}）`);
@@ -169,6 +184,8 @@ export const api = {
     if (!response.ok) throw new Error(`导出失败（${response.status}）`);
     return response.text();
   },
+  replayRun: (runId: string, payload: { modelId?: string | null; agentId?: string | null } = {}) =>
+    request<ReplayResult>(`/runs/${runId}/replay`, json('POST', payload)),
 
   // 记忆
   memory: async (params: { scope?: string; q?: string; includeArchived?: boolean } = {}) => {
@@ -283,6 +300,103 @@ export const api = {
     ),
   setDataDir: (dataDir: string) =>
     request<{ dataDir: string; restartRequired: boolean }>('/settings/data-dir', json('PUT', { dataDir })),
+
+  // 四期：MCP 服务
+  mcpServers: async () => (await request<{ items: McpServer[] }>('/mcp-servers')).items,
+  createMcpServer: (payload: Record<string, unknown>) => request<McpServer>('/mcp-servers', json('POST', payload)),
+  updateMcpServer: (id: string, payload: Record<string, unknown>) =>
+    request<McpServer>(`/mcp-servers/${id}`, json('PATCH', payload)),
+  deleteMcpServer: (id: string) => request<void>(`/mcp-servers/${id}`, json('DELETE')),
+  refreshMcpServer: (id: string) =>
+    request<{ ok: boolean; error: string | null; server: McpServer | null }>(`/mcp-servers/${id}/refresh`, json('POST')),
+  testMcpServer: (payload: Record<string, unknown>) =>
+    request<McpTestResult>('/mcp-servers/test', json('POST', payload)),
+  mcpResources: async (id: string) =>
+    (await request<{ items: McpResourceInfo[] }>(`/mcp-servers/${id}/resources`)).items,
+  readMcpResource: (id: string, uri: string) =>
+    request<{ contents: Array<{ uri: string; mimeType?: string | null; text?: string; blob?: string }> }>(
+      `/mcp-servers/${id}/resources/read`,
+      json('POST', { uri }),
+    ),
+
+  // 四期：技能 / 自定义命令 / 规则
+  skills: async (workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return request<{ items: SkillInfo[]; userDir: string }>(`/skills${query}`);
+  },
+  createSkill: (payload: { name: string; description?: string; content: string }) =>
+    request<SkillInfo>('/skills', json('POST', payload)),
+  toggleSkill: (id: string, enabled: boolean) =>
+    request<{ ok: boolean; id: string; enabled: boolean }>(
+      `/skills/${encodeURIComponent(id)}/toggle`,
+      json('POST', { enabled }),
+    ),
+  deleteSkill: (id: string) => request<void>(`/skills/${encodeURIComponent(id)}`, json('DELETE')),
+  commands: async (workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return (await request<{ items: CommandInfo[] }>(`/commands${query}`)).items;
+  },
+  saveCommand: (payload: { name: string; description?: string; argumentHint?: string; template: string }) =>
+    request<CommandInfo>('/commands', json('POST', payload)),
+  deleteCommand: (name: string) => request<void>(`/commands/${encodeURIComponent(name)}`, json('DELETE')),
+  rules: (workspaceId?: string) => {
+    const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+    return request<{ enabled: boolean; items: RuleItem[]; totalChars: number; userPath: string }>(`/rules${query}`);
+  },
+  saveUserRules: (content: string) =>
+    request<{ ok: boolean; enabled: boolean; items: RuleItem[]; totalChars: number }>(
+      '/rules/user',
+      json('PUT', { content }),
+    ),
+  setRulesEnabled: (enabled: boolean) =>
+    request<{ ok: boolean; enabled: boolean }>('/rules/settings', json('PUT', { enabled })),
+
+  // 四期：自动化
+  automations: async () => (await request<{ items: Automation[] }>('/automations')).items,
+  createAutomation: (payload: Record<string, unknown>) => request<Automation>('/automations', json('POST', payload)),
+  updateAutomation: (id: string, payload: Record<string, unknown>) =>
+    request<Automation>(`/automations/${id}`, json('PATCH', payload)),
+  deleteAutomation: (id: string) => request<void>(`/automations/${id}`, json('DELETE')),
+  runAutomation: (id: string) =>
+    request<{
+      ok: boolean;
+      conversationId: string | null;
+      runId: string | null;
+      status: string;
+      output: string;
+      error: string | null;
+      automationRun: AutomationRun | null;
+      automation: Automation | null;
+    }>(`/automations/${id}/run`, json('POST')),
+  automationRuns: async (id: string) =>
+    (await request<{ items: AutomationRun[] }>(`/automations/${id}/runs`)).items,
+
+  // 四期：评测
+  evalSuites: async () => (await request<{ items: EvalSuite[] }>('/eval-suites')).items,
+  createEvalSuite: (payload: { name: string; description?: string }) =>
+    request<EvalSuite>('/eval-suites', json('POST', payload)),
+  updateEvalSuite: (id: string, payload: { name?: string; description?: string }) =>
+    request<EvalSuite>(`/eval-suites/${id}`, json('PATCH', payload)),
+  deleteEvalSuite: (id: string) => request<void>(`/eval-suites/${id}`, json('DELETE')),
+  evalCases: async (suiteId: string) =>
+    (await request<{ items: EvalCase[] }>(`/eval-suites/${suiteId}/cases`)).items,
+  createEvalCase: (suiteId: string, payload: Record<string, unknown>) =>
+    request<EvalCase>(`/eval-suites/${suiteId}/cases`, json('POST', payload)),
+  updateEvalCase: (id: string, payload: Record<string, unknown>) =>
+    request<EvalCase>(`/eval-cases/${id}`, json('PATCH', payload)),
+  deleteEvalCase: (id: string) => request<void>(`/eval-cases/${id}`, json('DELETE')),
+  runEvalSuite: (suiteId: string, payload: { modelId?: string | null } = {}) =>
+    request<EvalRun>(`/eval-suites/${suiteId}/run`, json('POST', payload)),
+  evalRuns: async (suiteId?: string) => {
+    const query = suiteId ? `?suiteId=${encodeURIComponent(suiteId)}` : '';
+    return (await request<{ items: EvalRun[] }>(`/eval-runs${query}`)).items;
+  },
+  evalRun: (id: string) => request<EvalRun>(`/eval-runs/${id}`),
+  evalReport: async (id: string, format: 'markdown' | 'json' = 'markdown') => {
+    const response = await fetch(`${apiBase()}/eval-runs/${id}/report?format=${format}`);
+    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    return response.text();
+  },
 };
 
 /**

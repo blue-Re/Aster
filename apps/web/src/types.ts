@@ -121,6 +121,7 @@ export type Run = {
   conversationId: string | null;
   agentId: string | null;
   modelId: string | null;
+  parentRunId?: string | null;
   status: 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
   input: string;
   output: string | null;
@@ -229,4 +230,177 @@ export type ConversationDetail = {
   conversation: Conversation;
   messages: Message[];
   runs: Run[];
+};
+
+/* ------------------------------------------------------------------ */
+/* 四期：MCP / 技能 / 命令 / 规则 / 自动化 / 评测                          */
+/* ------------------------------------------------------------------ */
+
+export type McpToolDef = { name: string; description: string; inputSchema: Record<string, unknown> };
+export type McpResourceInfo = { uri: string; name: string; description: string; mimeType: string | null };
+
+export type McpServer = {
+  id: string;
+  name: string;
+  description: string;
+  transport: 'stdio' | 'http';
+  command: string | null;
+  args: string[];
+  env: Record<string, string>;
+  cwd: string | null;
+  url: string | null;
+  headers: Record<string, string>;
+  enabled: boolean;
+  status: 'unknown' | 'connected' | 'error' | 'disabled';
+  lastError: string | null;
+  serverInfo: Record<string, unknown> | null;
+  tools: McpToolDef[];
+  resources: McpResourceInfo[];
+  lastConnectedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type McpTestResult = {
+  ok: boolean;
+  error?: string;
+  protocolVersion?: string | null;
+  serverInfo?: { name?: string; version?: string } | null;
+  tools?: McpToolDef[];
+  resources?: McpResourceInfo[];
+  durationMs?: number;
+};
+
+export type SkillInfo = {
+  id: string;
+  name: string;
+  description: string;
+  scope: 'user' | 'project';
+  source: 'agent-harness' | 'claude';
+  dir: string;
+  path: string;
+  enabled: boolean;
+  chars: number;
+  updatedAt: string;
+};
+
+export type CommandInfo = {
+  name: string;
+  description: string;
+  argumentHint: string;
+  scope: 'user' | 'project';
+  path: string;
+  template: string;
+};
+
+export type RuleItem = {
+  id: string;
+  scope: 'user' | 'project';
+  name: string;
+  path: string;
+  content: string;
+  chars: number;
+  truncated: boolean;
+  updatedAt: string;
+};
+
+export type AutomationScheduleKind = 'manual' | 'interval' | 'daily';
+
+export type Automation = {
+  id: string;
+  name: string;
+  prompt: string;
+  agentId: string | null;
+  modelId: string | null;
+  workspaceId: string | null;
+  scheduleKind: AutomationScheduleKind;
+  intervalMinutes: number | null;
+  dailyTime: string | null;
+  permissionMode: 'readonly' | 'auto';
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  lastRunId: string | null;
+  lastError: string | null;
+  runCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AutomationRun = {
+  id: string;
+  automationId: string;
+  conversationId: string | null;
+  runId: string | null;
+  status: string;
+  output: string | null;
+  error: string | null;
+  trigger: 'manual' | 'schedule';
+  startedAt: string;
+  completedAt: string | null;
+};
+
+export type EvalAssertionType = 'contains' | 'not_contains' | 'regex' | 'tool_used' | 'tool_not_used';
+export type EvalAssertion = { type: EvalAssertionType; value: string };
+
+export type EvalCheck = { type: string; value: string; passed: boolean; detail?: string };
+
+export type EvalCaseResult = {
+  caseId: string;
+  name: string;
+  input: string;
+  passed: boolean;
+  status: string;
+  output: string;
+  error: string | null;
+  checks: EvalCheck[];
+  tools: string[];
+  runId: string | null;
+  conversationId: string | null;
+  durationMs: number;
+  usage?: { promptTokens?: number; completionTokens?: number } | null;
+};
+
+export type EvalSuite = {
+  id: string;
+  name: string;
+  description: string;
+  caseCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EvalCase = {
+  id: string;
+  suiteId: string;
+  name: string;
+  input: string;
+  agentId: string | null;
+  modelId: string | null;
+  workspaceId: string | null;
+  assertions: EvalAssertion[];
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EvalRun = {
+  id: string;
+  suiteId: string;
+  status: string;
+  total: number;
+  passed: number;
+  results: EvalCaseResult[];
+  summary: string | null;
+  startedAt: string;
+  completedAt: string | null;
+};
+
+export type ReplayResult = {
+  original: { runId: string; conversationId: string | null; status: string; output: string; tools: string[]; durationMs: number | null };
+  replay: { runId: string; conversationId: string; status: string; output: string; tools: string[]; durationMs: number | null };
+  sameOutput: boolean;
+  sameTools: boolean;
+  durationMs: number;
 };

@@ -347,6 +347,13 @@ export function AppLayout() {
             <span>资料</span>
           </NavLink>
           <NavLink
+            to="/evals"
+            className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
+          >
+            <Icon name="beaker" size={16} />
+            <span>评测</span>
+          </NavLink>
+          <NavLink
             to="/settings"
             className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
           >

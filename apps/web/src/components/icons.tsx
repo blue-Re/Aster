@@ -21,7 +21,8 @@ export type IconName =
   | 'refresh'
   | 'arrowDown'
   | 'info'
-  | 'folder';
+  | 'folder'
+  | 'beaker';
 
 const PATHS: Record<IconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
@@ -102,6 +103,12 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   folder: (
     <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  ),
+  beaker: (
+    <>
+      <path d="M9 3h6M10 3v6l-5.5 9a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9V3" />
+      <path d="M7.5 15h9" />
+    </>
   ),
 };
 

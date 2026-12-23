@@ -7,6 +7,8 @@ import { PROVIDER_PRESETS } from '../../lib/providers';
 import { deleteModelSecret, listModelSecretIds, saveModelSecret } from '../../lib/secrets';
 import { useAppData } from '../../state/app';
 import type { Agent, DiscoveredModel, Model } from '../../types';
+import { AutomationPanel } from './automation-panel';
+import { ExtensionsPanel } from './extensions-panel';
 
 /* ------------------------------------------------------------------ */
 /* 模型                                                                */
@@ -969,8 +971,9 @@ function ToolsPanel() {
           <h2 className="panel-title">接下来</h2>
         </div>
         <p className="panel-note">
-          文件读写 / 搜索 / 补丁、终端命令、向用户提问与任务清单已经接入（二期）；联网搜索（web_search / web_fetch）、
-          read_image 与更严格的沙箱在后续迭代；MCP、技能（Skills）与子 agent 在四期。
+          文件读写 / 搜索 / 补丁、终端命令、联网搜索、read_image、提问与任务清单已接入；四期新增{' '}
+          <span className="mono">load_skill</span>（按需加载技能）与 <span className="mono">run_subagent</span>
+          （并行子 agent）；MCP 服务端的工具在「扩展 → MCP 服务」中配置，启用后自动加入工具列表。
         </p>
       </section>
     </div>
@@ -1217,6 +1220,8 @@ const TABS = [
   { id: 'models', label: '模型' },
   { id: 'agents', label: '助手' },
   { id: 'tools', label: '工具' },
+  { id: 'extensions', label: '扩展' },
+  { id: 'automation', label: '自动化' },
   { id: 'data', label: '数据与备份' },
 ] as const;
 
@@ -1231,7 +1236,7 @@ export function SettingsPage() {
         <header className="page-header">
           <div>
             <h1 className="page-title">设置</h1>
-            <p className="page-desc">模型接入、助手配置、工具与本地数据。</p>
+            <p className="page-desc">模型接入、助手配置、扩展（MCP / 技能 / 命令 / 规则）、自动化与本地数据。</p>
           </div>
         </header>
         <div className="tabs" role="tablist">
@@ -1250,6 +1255,8 @@ export function SettingsPage() {
         {tab === 'models' && <ModelsPanel />}
         {tab === 'agents' && <AgentsPanel />}
         {tab === 'tools' && <ToolsPanel />}
+        {tab === 'extensions' && <ExtensionsPanel />}
+        {tab === 'automation' && <AutomationPanel />}
         {tab === 'data' && <DataPanel />}
       </div>
     </div>

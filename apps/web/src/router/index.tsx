@@ -3,6 +3,7 @@ import { AppLayout } from '../layout';
 import { ChatPage } from '../pages/chat';
 import { LibraryPage } from '../pages/library';
 import { SettingsPage } from '../pages/settings';
+import { EvalsPage } from '../pages/evals';
 import { useAppData } from '../state/app';
 
 /** 首页：有历史会话就打开最近的一条，否则进入新对话。 */
@@ -25,6 +26,7 @@ export const router = createHashRouter([
       { path: 'chat', element: <ChatPage /> },
       { path: 'chat/:id', element: <ChatPage /> },
       { path: 'library', element: <LibraryPage /> },
+      { path: 'evals', element: <EvalsPage /> },
       { path: 'settings', element: <SettingsPage /> },
       // 旧地址兼容：都重定向到新的二级页面
       { path: 'overview', element: <Navigate to="/chat" replace /> },
