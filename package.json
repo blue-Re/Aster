@@ -1,6 +1,6 @@
 {
   "name": "agent-harness",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "private": true,
   "description": "A local-first agent harness for models, tools, memory and RAG",
   "packageManager": "pnpm@11.28.5",
@@ -19,7 +19,9 @@
     "lint": "pnpm -r --if-present lint",
     "start:gateway": "pnpm --filter @agent-harness/gateway start",
     "package": "pnpm build && pnpm --filter @agent-harness/desktop package:dir",
-    "clean": "pnpm -r exec rm -rf dist 2>/dev/null || true"
+    "clean": "pnpm -r exec rm -rf dist 2>/dev/null || true",
+    "package:mac": "pnpm build && pnpm --filter @agent-harness/desktop package:mac",
+    "package:win": "pnpm build && pnpm --filter @agent-harness/desktop package:win"
   },
   "devDependencies": {
     "concurrently": "10.1.0",

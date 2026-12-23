@@ -1,6 +1,6 @@
 {
   "name": "@agent-harness/desktop",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Desktop shell for Agent Harness",
   "author": "Agent Harness",
@@ -9,7 +9,11 @@
     "dev": "wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron src/main.mjs",
     "start": "electron src/main.mjs",
     "package:dir": "electron-builder --dir",
-    "package": "electron-builder"
+    "package": "electron-builder",
+    "package:mac": "electron-builder --mac dmg zip",
+    "package:mac:arm64": "electron-builder --mac dmg zip --arm64",
+    "package:mac:x64": "electron-builder --mac dmg zip --x64",
+    "package:win": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "cross-env": "10.1.0",
@@ -20,8 +24,11 @@
   "build": {
     "appId": "com.agentharness.desktop",
     "productName": "Glass Harness",
+    "copyright": "Copyright © 2026 Glass Harness",
+    "asar": true,
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "src/**/*"
@@ -37,10 +44,56 @@
       }
     ],
     "mac": {
+      "category": "public.app-category.developer-tools",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "target": [
-        "dir"
-      ],
-      "category": "public.app-category.developer-tools"
-    }
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Glass Harness ${version}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://updates.glass-harness.dev/desktop",
+        "channel": "latest"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }
