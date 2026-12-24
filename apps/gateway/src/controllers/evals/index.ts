@@ -5,7 +5,7 @@ import {
   runEvalSchema,
   updateEvalCaseSchema,
   updateEvalSuiteSchema,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { EvalRepository } from '../../repositories/evals.js';
 import { ModelRepository } from '../../repositories/models.js';

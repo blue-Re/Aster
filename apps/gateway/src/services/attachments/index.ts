@@ -13,7 +13,7 @@ import {
   type AttachmentUploadInput,
   type MessageImage,
   type StoredAttachment,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { HttpError } from '../../runtime/errors.js';
 import {

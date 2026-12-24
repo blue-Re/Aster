@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { estimateTokens, estimateMessageTokens, truncateToTokens } from '../runtime/tokenizer.js';
 import { jaccardSimilarity, tokenizeForSearch, tokenSet } from '../retrieval/tokenize.js';
@@ -7,12 +10,13 @@ import { bm25Rank } from '../retrieval/bm25.js';
 import { evaluateExpression } from '../runtime/tools/calculator.js';
 import { validateAgainstSchema } from '../runtime/tools/index.js';
 import { chunkText } from '../services/knowledge/chunker.js';
-import { openDatabase } from '@agent-harness/db';
+import { migrate, openDatabase } from '@aster/db';
 import { extractByRules } from '../services/memory/rules.js';
 import { mergeMemoryOps, parseMemoryOps } from '../services/memory/extract.js';
 import { MemoryService } from '../services/memory/service.js';
 import { assembleContext, fitMessagesToBudget, type HistoryMessage } from '../services/context/assembler.js';
 import type { ProviderMessage } from '../providers/types.js';
+import { projectConfigDir } from '../runtime/project-config.js';
 
 test('tokenizer：中文按字计、英文按 4 字符计，宁可高估', () => {
   assert.equal(estimateTokens(''), 0);
@@ -165,8 +169,8 @@ test('记忆规则：偏好、身份、明确要求，key 不因换说法而冲�
   assert.deepEqual(extractByRules('我喜欢这个回答'), []);
 
   // 无需“记住”等固定词，也能从自然表达中提取稳定信息
-  const natural = extractByRules('我在做一个叫 Agent Harness 的本地桌面工作台，平时喜欢先给结论再解释。');
-  assert.ok(natural.some((op) => op.kind === 'work_context' && /Agent Harness/.test(op.content)));
+  const natural = extractByRules('我在做一个叫 Aster 的本地桌面工作台，平时喜欢先给结论再解释。');
+  assert.ok(natural.some((op) => op.kind === 'work_context' && /Aster/.test(op.content)));
   assert.ok(natural.some((op) => op.kind === 'preference' && /先给结论/.test(op.content)));
   const informal = extractByRules('我不太喜欢表格，尽量用短段落说。');
   assert.ok(informal.some((op) => op.kind === 'preference' && /不太喜欢表格/.test(op.content)));
@@ -218,7 +222,7 @@ test('记忆提炼解析：容忍代码围栏、中文 key、对象包装和重�
       memories: [
         { action: 'upsert', key: '表达习惯', content: '我不太喜欢表格', kind: '偏好', confidence: '0.88' },
         { action: 'upsert', key: 'communication style', content: '用户偏好简洁回答', kind: 'preference', confidence: 0.9 },
-        { action: 'upsert', content: '用户正在做 Agent Harness', kind: '工作上下文', confidence: 0.9 },
+        { action: 'upsert', content: '用户正在做 Aster', kind: '工作上下文', confidence: 0.9 },
         { action: 'upsert', key: '表达习惯', content: '我不太喜欢表格', kind: 'preference', confidence: 0.88 },
       ],
     }),
@@ -540,4 +544,39 @@ test('fitMessagesToBudget：先打桩旧工具结果，再整组丢弃，保持 
   });
   // 原始数组未被修改
   assert.equal(messages[3].content?.length, '大结果'.repeat(300).length);
+});
+
+test('Aster 品牌种子与旧配置目录兼容', () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'aster-config-'));
+  mkdirSync(join(workspace, '.agent-harness', 'rules'), { recursive: true });
+  assert.match(projectConfigDir(workspace, 'rules') ?? '', /\.agent-harness\/rules$/);
+  mkdirSync(join(workspace, '.aster', 'rules'), { recursive: true });
+  assert.match(projectConfigDir(workspace, 'rules') ?? '', /\.aster\/rules$/);
+
+  const db = openDatabase(':memory:');
+  const seededAgent = db.prepare("SELECT name FROM agents WHERE id = 'agent_glass_assistant'").get() as { name: string };
+  const seededDoc = db.prepare("SELECT title FROM knowledge_documents WHERE id = 'doc_harness_guide'").get() as { title: string };
+  assert.equal(seededAgent.name, 'Aster Assistant');
+  assert.equal(seededDoc.title, 'Aster 使用说明');
+
+  // 模拟旧版本数据库：第 14 号迁移应把旧品牌文案升级为 Aster。
+  db.prepare(
+    "UPDATE agents SET name = 'Glass Assistant', system_prompt = '你是 Glass Assistant，运行在本地 Agent Harness 中。' WHERE id = 'agent_glass_assistant'",
+  ).run();
+  db.prepare(
+    "UPDATE knowledge_bases SET description = '这个 Harness 的使用说明' WHERE id = 'kb_getting_started'",
+  ).run();
+  db.prepare('DELETE FROM schema_migrations WHERE version = 14').run();
+  assert.equal(migrate(db), 1);
+  const migratedAgent = db
+    .prepare("SELECT name, system_prompt FROM agents WHERE id = 'agent_glass_assistant'")
+    .get() as { name: string; system_prompt: string };
+  const migratedKb = db
+    .prepare("SELECT description FROM knowledge_bases WHERE id = 'kb_getting_started'")
+    .get() as { description: string };
+  assert.equal(migratedAgent.name, 'Aster Assistant');
+  assert.match(migratedAgent.system_prompt, /Aster Assistant/);
+  assert.doesNotMatch(migratedAgent.system_prompt, /Agent Harness|Glass Assistant/);
+  assert.equal(migratedKb.description, '这个 Aster 的使用说明');
+  db.close();
 });

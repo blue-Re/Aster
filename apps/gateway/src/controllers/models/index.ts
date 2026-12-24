@@ -4,7 +4,7 @@ import {
   modelProbeSchema,
   modelSecretSchema,
   updateModelSchema,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { getDb } from '../../db.js';
 import { ModelRepository } from '../../repositories/models.js';

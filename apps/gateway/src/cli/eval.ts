@@ -7,7 +7,7 @@
  * 退出码：0 = 全部通过；1 = 有未通过用例；2 = 参数 / 运行错误。
  */
 import { writeFileSync } from 'node:fs';
-import { openDatabase } from '@agent-harness/db';
+import { openDatabase } from '@aster/db';
 import { config } from '../config/index.js';
 import { initSecrets } from '../runtime/secrets/index.js';
 import { EvalRepository } from '../repositories/evals.js';

@@ -7,7 +7,7 @@ import type { Server } from 'node:http';
 import { FakeModelServer } from './helpers/fake-model-server.js';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'harness-attachments-'));
-process.env.HARNESS_DATA_DIR = dataDir;
+process.env.ASTER_DATA_DIR = dataDir;
 process.env.GATEWAY_PORT = '0';
 process.env.MEMORY_EXTRACTION = 'off';
 process.env.LOG_LEVEL = 'error';

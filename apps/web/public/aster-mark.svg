@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Aster mark</title>
+  <desc id="desc">A warm four-point star with a bright center.</desc>
+  <defs>
+    <linearGradient id="aster-star" x1="142" y1="96" x2="382" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE7C0"/>
+      <stop offset="0.48" stop-color="#F2BD7D"/>
+      <stop offset="1" stop-color="#D98745"/>
+    </linearGradient>
+  </defs>
+  <path d="M256 72C270 162 350 242 440 256C350 270 270 350 256 440C242 350 162 270 72 256C162 242 242 162 256 72Z" fill="url(#aster-star)"/>
+  <circle cx="256" cy="256" r="17" fill="#FFF4DC" opacity="0.96"/>
+</svg>

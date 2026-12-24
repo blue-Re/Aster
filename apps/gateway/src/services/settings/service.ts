@@ -1,4 +1,4 @@
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 
 /** 简单的 key-value 应用设置（保存在本地 SQLite） */
 export class SettingsService {

@@ -1,4 +1,4 @@
-import { openDatabase, type HarnessDb } from '@agent-harness/db';
+import { openDatabase, type HarnessDb } from '@aster/db';
 import { config } from './config/index.js';
 
 let instance: HarnessDb | null = null;

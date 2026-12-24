@@ -1,5 +1,5 @@
 {
-  "name": "@agent-harness/gateway",
+  "name": "@aster/gateway",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@agent-harness/contracts": "workspace:*",
-    "@agent-harness/db": "workspace:*",
+    "@aster/contracts": "workspace:*",
+    "@aster/db": "workspace:*",
     "@koa/cors": "5.0.0",
     "@koa/router": "12.0.2",
     "koa": "2.16.4",

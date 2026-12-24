@@ -7,7 +7,7 @@ import {
   knowledgeFromUrlSchema,
   knowledgeUploadSchema,
   updateKnowledgeDocumentSchema,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { errorMessage } from '../../runtime/errors.js';
 import { htmlToText, webFetchUrl } from '../../runtime/tools/web-tools.js';

@@ -11,7 +11,7 @@ import { FakeModelServer, type Intent } from './helpers/fake-model-server.js';
 // ---------------------------------------------------------------------------
 
 const dataDir = mkdtempSync(join(tmpdir(), 'harness-it-'));
-process.env.HARNESS_DATA_DIR = dataDir;
+process.env.ASTER_DATA_DIR = dataDir;
 process.env.GATEWAY_PORT = '0';
 process.env.MEMORY_EXTRACTION = 'auto';
 process.env.LOG_LEVEL = 'error';
@@ -61,8 +61,8 @@ function planner(body: any): Intent {
         content: JSON.stringify([
           {
             action: 'upsert',
-            key: 'Agent Harness 项目',
-            content: '用户正在开发 Agent Harness，后端使用 Node 和 SQLite',
+            key: 'Aster 项目',
+            content: '用户正在开发 Aster，后端使用 Node 和 SQLite',
             kind: '工作上下文',
             confidence: 0.9,
             reason: '用户主动介绍长期项目',
@@ -858,7 +858,7 @@ test('自动记忆：自然输入无需“记住”，非规范 key 可落库，
 
   const first = await collectSse(
     conversationId,
-    '我在做一个叫 Agent Harness 的本地桌面工作台，平时喜欢先给结论再解释。',
+    '我在做一个叫 Aster 的本地桌面工作台，平时喜欢先给结论再解释。',
   );
   const memoryEvent = first.find((event: any) => event.type === 'memory');
   assert.ok(memoryEvent, '自然表达应自动触发记忆写入');
@@ -867,10 +867,10 @@ test('自动记忆：自然输入无需“记住”，非规范 key 可落库，
   const listed = await api(`/api/memory?scope=${encodeURIComponent(scope)}&includeArchived=true`);
   assert.equal(listed.body.items.length, 2);
   assert.ok(listed.body.items.every((item: any) => /^[a-z0-9][a-z0-9_.-]+$/.test(item.key)));
-  assert.ok(listed.body.items.some((item: any) => item.kind === 'work_context' && /Agent Harness/.test(item.content)));
+  assert.ok(listed.body.items.some((item: any) => item.kind === 'work_context' && /Aster/.test(item.content)));
   assert.ok(listed.body.items.some((item: any) => item.kind === 'preference' && /先给结论/.test(item.content)));
 
-  // 第二句完全没有“习惯 / 偏好 / 项目 / Agent Harness”等关键词，仍应把核心记忆注入上下文。
+  // 第二句完全没有“习惯 / 偏好 / 项目 / Aster”等关键词，仍应把核心记忆注入上下文。
   const requestsBefore = fake.requests.length;
   await collectSse(conversationId, '接下来按老样子来。');
   const mainRequest = fake.requests
@@ -880,7 +880,7 @@ test('自动记忆：自然输入无需“记住”，非规范 key 可落库，
   assert.ok(mainRequest, '应记录到主对话请求');
   const systemContent = mainRequest.messages[0].content;
   assert.match(systemContent, /memory_context/);
-  assert.match(systemContent, /Agent Harness/);
+  assert.match(systemContent, /Aster/);
   assert.match(systemContent, /先给结论/);
 });
 
@@ -1101,12 +1101,12 @@ test('知识库 v2：embedding + 混合检索 + 上传 / URL 导入 / 重新索�
   assert.match(upload.body.title, /guide\.md/);
   assert.ok(upload.body.chunkCount >= 1);
 
-  process.env.HARNESS_ALLOW_LOCAL_FETCH = '1';
+  process.env.ASTER_ALLOW_LOCAL_FETCH = '1';
   const fromUrl = await api(`/api/knowledge-bases/${base1.body.id}/documents/from-url`, {
     method: 'POST',
     body: JSON.stringify({ url: `http://127.0.0.1:${fake.port}/page` }),
   });
-  delete process.env.HARNESS_ALLOW_LOCAL_FETCH;
+  delete process.env.ASTER_ALLOW_LOCAL_FETCH;
   assert.equal(fromUrl.status, 201);
   assert.equal(fromUrl.body.title, '测试页面');
   assert.match(fromUrl.body.content, /部署失败/);

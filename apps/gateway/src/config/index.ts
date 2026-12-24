@@ -53,7 +53,30 @@ function numberFromEnv(name: string, fallback: number): number {
     : fallback;
 }
 
-const bootstrapDataDir = resolve(process.env.HARNESS_DATA_DIR ?? join(homedir(), '.agent-harness'));
+function envValue(primary: string, legacy?: string): string | undefined {
+  const value = process.env[primary];
+  if (value !== undefined && value !== '') return value;
+  return legacy ? process.env[legacy] : undefined;
+}
+
+function resolveBootstrapDataDir(): string {
+  const configured = envValue('ASTER_DATA_DIR', 'HARNESS_DATA_DIR');
+  if (configured) return resolve(configured);
+  const canonical = join(homedir(), '.aster');
+  const legacy = join(homedir(), '.agent-harness');
+  // 兼容改名前的开发数据目录；新目录出现后优先使用新目录。
+  return !existsSync(canonical) && existsSync(legacy) ? legacy : canonical;
+}
+
+function resolveDatabaseFile(dir: string): string {
+  const configured = envValue('ASTER_DATABASE_FILE', 'HARNESS_DATABASE_FILE');
+  if (configured) return resolve(configured);
+  const canonical = join(dir, 'aster.db');
+  const legacy = join(dir, 'harness.db');
+  return !existsSync(canonical) && existsSync(legacy) ? legacy : canonical;
+}
+
+const bootstrapDataDir = resolveBootstrapDataDir();
 const settingsFile = join(bootstrapDataDir, 'settings.json');
 
 function readStoredDataDir(): string | null {
@@ -80,9 +103,9 @@ export const config = {
   dataDir,
   bootstrapDataDir,
   settingsFile,
-  databaseFile: process.env.HARNESS_DATABASE_FILE ?? join(dataDir, 'harness.db'),
+  databaseFile: resolveDatabaseFile(dataDir),
   /** 桌面端由 Electron 主进程传入日志文件路径；开发模式为 null（输出到终端） */
-  logFile: process.env.HARNESS_LOG_FILE ?? null,
+  logFile: envValue('ASTER_LOG_FILE', 'HARNESS_LOG_FILE') ?? null,
   ollamaBaseUrl: (process.env.OLLAMA_BASE_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, ''),
   /** 流式调用时相邻两个数据块之间的最长等待（毫秒） */
   modelIdleTimeoutMs: numberFromEnv('MODEL_TIMEOUT_MS', 120_000),
@@ -93,10 +116,10 @@ export const config = {
   toolResultMaxChars: numberFromEnv('TOOL_RESULT_MAX_CHARS', 8000),
   /** 工具输出落盘目录（默认 dataDir/spills） */
   spillDir: join(dataDir, 'spills'),
-  /** 命令沙箱：macOS 用 sandbox-exec 限制写入到工作区/临时目录（HARNESS_SANDBOX=off 可关闭） */
-  sandboxMode: ((process.env.HARNESS_SANDBOX ?? '').toLowerCase() === 'off'
+  /** 命令沙箱：macOS 用 sandbox-exec 限制写入到工作区/临时目录（ASTER_SANDBOX=off 可关闭） */
+  sandboxMode: ((envValue('ASTER_SANDBOX', 'HARNESS_SANDBOX') ?? '').toLowerCase() === 'off'
     ? 'off'
-    : (process.env.HARNESS_SANDBOX ?? '').toLowerCase() === 'macos'
+    : (envValue('ASTER_SANDBOX', 'HARNESS_SANDBOX') ?? '').toLowerCase() === 'macos'
       ? 'macos'
       : process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
         ? 'macos'

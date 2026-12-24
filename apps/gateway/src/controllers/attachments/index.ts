@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { attachmentUploadSchema } from '@agent-harness/contracts';
+import { attachmentUploadSchema } from '@aster/contracts';
 import { AttachmentService } from '../../services/attachments/index.js';
 
 function encodedFilename(name: string): string {

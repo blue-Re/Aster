@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { HarnessDb } from '@agent-harness/db';
-import type { CreateAgentInput, UpdateAgentInput } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import type { CreateAgentInput, UpdateAgentInput } from '@aster/contracts';
 
 export type AgentRow = {
   id: string;

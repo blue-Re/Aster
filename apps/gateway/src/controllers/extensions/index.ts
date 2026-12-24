@@ -5,7 +5,7 @@ import {
   saveCommandSchema,
   saveRulesSchema,
   toggleSkillSchema,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { getDb } from '../../db.js';
 import { WorkspaceRepository } from '../../repositories/workspaces.js';

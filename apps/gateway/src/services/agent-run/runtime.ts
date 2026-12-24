@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import type { HarnessDb } from '@agent-harness/db';
-import { storedAttachmentSchema } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import { storedAttachmentSchema } from '@aster/contracts';
 import type {
   ContextPlan,
   MemoryEventItem,
@@ -9,7 +9,7 @@ import type {
   StoredAttachment,
   StreamEvent,
   UsageInfo,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { getProvider } from '../../providers/factory.js';
 import type { ChatProvider, ProviderMessage, ProviderTool, ToolCallPayload } from '../../providers/types.js';

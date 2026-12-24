@@ -22,7 +22,7 @@ export type SshCapability = {
 };
 
 function sshBinary(): string {
-  return process.env.HARNESS_SSH_BINARY?.trim() || 'ssh';
+  return process.env.ASTER_SSH_BINARY?.trim() || process.env.HARNESS_SSH_BINARY?.trim() || 'ssh';
 }
 
 function abortError(): Error {
@@ -107,9 +107,9 @@ export function buildSshArgs(input: SshBuildInput): string[] {
   if (command.length > 20_000) throw new Error('command 过长（上限 20000 字符）');
   const cwd = input.cwd === undefined || input.cwd === null ? '' : String(input.cwd).trim();
   const remoteCommand = cwd ? `cd -- ${quoteRemoteShell(cwd)} && ${command}` : command;
-  const hostKeyPolicy = input.hostKeyPolicy || process.env.HARNESS_SSH_HOST_KEY_POLICY || 'accept-new';
+  const hostKeyPolicy = input.hostKeyPolicy || (process.env.ASTER_SSH_HOST_KEY_POLICY ?? process.env.HARNESS_SSH_HOST_KEY_POLICY) || 'accept-new';
   if (!['accept-new', 'yes', 'ask', 'no'].includes(hostKeyPolicy)) {
-    throw new Error('HARNESS_SSH_HOST_KEY_POLICY 只能是 accept-new / yes / ask / no');
+    throw new Error('ASTER_SSH_HOST_KEY_POLICY 只能是 accept-new / yes / ask / no');
   }
   const target = user ? `${user}@${host}` : host;
   const args = [
@@ -288,7 +288,7 @@ function runSsh(
 
 export function getSshCapability(): SshCapability {
   const binary = sshBinary();
-  const hostKeyPolicy = process.env.HARNESS_SSH_HOST_KEY_POLICY || 'accept-new';
+  const hostKeyPolicy = (process.env.ASTER_SSH_HOST_KEY_POLICY ?? process.env.HARNESS_SSH_HOST_KEY_POLICY) || 'accept-new';
   const result = spawnSync(binary, ['-V'], { encoding: 'utf8', timeout: 2_000 });
   const output = `${result.stderr ?? ''}${result.stdout ?? ''}`.trim();
   const available = !result.error && (result.status === 0 || Boolean(output));
@@ -300,7 +300,7 @@ export function getSshCapability(): SshCapability {
     hostKeyPolicy,
     hint: available
       ? 'SSH 已就绪：复用系统 OpenSSH、~/.ssh/config 和 ssh-agent；非交互模式不会在对话里索取密码。'
-      : `未找到可用的 SSH 客户端（${binary}）。请安装 OpenSSH 或配置 HARNESS_SSH_BINARY。`,
+      : `未找到可用的 SSH 客户端（${binary}）。请安装 OpenSSH 或配置 ASTER_SSH_BINARY。`,
   };
 }
 

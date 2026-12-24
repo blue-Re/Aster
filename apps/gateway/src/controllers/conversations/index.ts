@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { createConversationSchema, updateConversationSchema } from '@agent-harness/contracts';
+import { createConversationSchema, updateConversationSchema } from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { AgentRepository } from '../../repositories/agents.js';
 import { ConversationRepository } from '../../repositories/conversations.js';

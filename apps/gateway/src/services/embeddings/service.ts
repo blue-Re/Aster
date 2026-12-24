@@ -1,4 +1,4 @@
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 import { ModelRepository } from '../../repositories/models.js';
 import { normalizeBaseUrl } from '../../providers/openai-compatible.js';
 import { HttpError, errorMessage } from '../../runtime/errors.js';

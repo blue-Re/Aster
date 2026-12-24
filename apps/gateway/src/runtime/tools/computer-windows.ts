@@ -10,7 +10,7 @@ const execFileAsync = promisify(execFile);
 const SCREENSHOT_LIMIT = 40;
 
 function powershellBinary(): string {
-  return process.env.HARNESS_POWERSHELL_BINARY?.trim() || 'powershell.exe';
+  return process.env.ASTER_POWERSHELL_BINARY?.trim() || process.env.HARNESS_POWERSHELL_BINARY?.trim() || 'powershell.exe';
 }
 
 async function runWindowsScript<T>(
@@ -18,7 +18,7 @@ async function runWindowsScript<T>(
   payload: Record<string, unknown> = {},
   timeoutMs = 15_000,
 ): Promise<T> {
-  const dir = path.join(tmpdir(), 'agent-harness-computer');
+  const dir = path.join(tmpdir(), 'aster-computer');
   mkdirSync(dir, { recursive: true });
   const id = randomUUID();
   const scriptFile = path.join(dir, `script-${id}.ps1`);
@@ -563,7 +563,7 @@ function toFiniteNumber(value: unknown, label: string): number {
 }
 
 function screenshotDir(context: ToolExecutionContext): string {
-  const base = context.dataDir || path.join(tmpdir(), 'agent-harness');
+  const base = context.dataDir || path.join(tmpdir(), 'aster');
   const dir = path.join(base, 'computer-screenshots');
   mkdirSync(dir, { recursive: true });
   return dir;

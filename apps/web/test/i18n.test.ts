@@ -20,7 +20,7 @@ const ALLOWED_JSX_TEXT = new Set([
   'Computer Use',
   'Gateway',
   'GH',
-  'Glass Harness',
+  'Aster',
   'JSON',
   'MD',
   'SSH',

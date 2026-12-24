@@ -42,7 +42,7 @@ function isPrivateHost(hostname: string): boolean {
 }
 
 /** 校验 URL：只允许 http/https；默认拒绝本机与内网地址（防 SSRF） */
-export function validateFetchUrl(raw: string, allowLocal = process.env.HARNESS_ALLOW_LOCAL_FETCH === '1'): URL {
+export function validateFetchUrl(raw: string, allowLocal = process.env.ASTER_ALLOW_LOCAL_FETCH === '1' || process.env.HARNESS_ALLOW_LOCAL_FETCH === '1'): URL {
   let url: URL;
   try {
     url = new URL(String(raw).trim());

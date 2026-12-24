@@ -599,4 +599,4 @@ export type StreamEvent =
 
 export type ApiErrorShape = { error: string; details?: unknown };
 
-export const HARNESS_VERSION = '1.0.0';
+export const ASTER_VERSION = '1.0.0';

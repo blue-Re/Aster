@@ -13,7 +13,30 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const appStartedAt = Date.now();
 let startupMs = null;
 
-app.setName('Glass Harness');
+function envValue(primary, legacy) {
+  return process.env[primary]?.trim() || (legacy ? process.env[legacy]?.trim() : '') || '';
+}
+
+function appIconPath(preferIco = false) {
+  const base = app.isPackaged ? process.resourcesPath : join(__dirname, '..', 'build');
+  return join(base, preferIco ? 'icon.ico' : 'icon.png');
+}
+
+function hasAppData(dir) {
+  return ['aster.db', 'harness.db', 'credentials.json', 'telemetry.json', 'attachments', 'backups', 'skills', 'commands'].some(
+    (name) => existsSync(join(dir, name)),
+  );
+}
+
+function reuseLegacyUserDataIfNeeded() {
+  const current = app.getPath('userData');
+  const legacy = join(app.getPath('appData'), 'Glass Harness');
+  if (!hasAppData(current) && hasAppData(legacy)) app.setPath('userData', legacy);
+}
+
+app.setName('Aster');
+if (process.platform === 'win32') app.setAppUserModelId('com.aster.workspace');
+reuseLegacyUserDataIfNeeded();
 
 // 单实例锁
 if (!app.requestSingleInstanceLock()) {
@@ -204,7 +227,7 @@ function currentUpdateState() {
     ...updateState,
     supported: app.isPackaged,
     currentVersion: app.getVersion(),
-    feedConfigured: Boolean(process.env.HARNESS_UPDATE_URL) || app.isPackaged,
+    feedConfigured: Boolean(envValue('ASTER_UPDATE_URL', 'HARNESS_UPDATE_URL')) || app.isPackaged,
   };
 }
 
@@ -229,7 +252,7 @@ function configureUpdater() {
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.logger = console;
   // 发布地址默认来自打包时的 publish 配置（app-update.yml）；可用环境变量覆盖（灰度 / 私有部署）
-  const feedUrl = process.env.HARNESS_UPDATE_URL;
+  const feedUrl = envValue('ASTER_UPDATE_URL', 'HARNESS_UPDATE_URL');
   if (feedUrl) {
     try {
       autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl });
@@ -450,10 +473,10 @@ async function startGateway() {
     env: {
       ...process.env,
       GATEWAY_PORT: String(port),
-      HARNESS_DATA_DIR: dataDir,
+      ASTER_DATA_DIR: dataDir,
       HARNESS_SECRETS_MANAGED: '1',
       HARNESS_SECRETS: JSON.stringify(readCredentials()),
-      HARNESS_LOG_FILE: join(logDir, 'gateway.log'),
+      ASTER_LOG_FILE: join(logDir, 'gateway.log'),
       LOG_LEVEL: process.env.LOG_LEVEL ?? 'info',
     },
     stdio: 'pipe',
@@ -485,7 +508,7 @@ async function createWindow() {
   if (devUrl) {
     // 开发模式：web 由 vite 提供，gateway 由 `pnpm dev` 启动在默认端口
     loadTarget = { kind: 'url', value: devUrl };
-    apiBaseUrl = process.env.HARNESS_API_BASE_URL ?? 'http://127.0.0.1:4000/api';
+    apiBaseUrl = envValue('ASTER_API_BASE_URL', 'HARNESS_API_BASE_URL') || 'http://127.0.0.1:4000/api';
   } else {
     // 运行模式：自动托管 gateway，并加载打包好的前端
     const port = await startGateway();
@@ -502,12 +525,15 @@ async function createWindow() {
   const isMac = process.platform === 'darwin';
   const isWindows = process.platform === 'win32';
 
+  const windowIcon = appIconPath(isWindows);
   mainWindow = new BrowserWindow({
     width: 1480,
     height: 960,
     minWidth: 1120,
     minHeight: 720,
     backgroundColor: '#111214',
+    title: 'Aster',
+    ...(!isMac && existsSync(windowIcon) ? { icon: windowIcon } : {}),
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     // macOS 红绿灯垂直居中在 38px 的窗口标题安全区（--window-chrome）内
     ...(isMac ? { trafficLightPosition: { x: 16, y: 12 } } : {}),
@@ -567,6 +593,14 @@ function registerLanguageIpc() {
 
 app.whenReady().then(async () => {
   await initDesktopI18n(app.getLocale());
+  const aboutIcon = appIconPath(process.platform === 'win32');
+  app.setAboutPanelOptions({
+    applicationName: 'Aster',
+    applicationVersion: app.getVersion(),
+    copyright: 'Copyright © 2026 Aster',
+    credits: 'Local-first agent workspace',
+    ...(existsSync(aboutIcon) ? { iconPath: aboutIcon } : {}),
+  });
   registerLanguageIpc();
   registerSecretIpc();
   registerClipboardIpc();

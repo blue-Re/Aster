@@ -1,4 +1,4 @@
-import type { MemoryKind } from '@agent-harness/contracts';
+import type { MemoryKind } from '@aster/contracts';
 
 export type MemoryOp = {
   action: 'upsert' | 'archive';

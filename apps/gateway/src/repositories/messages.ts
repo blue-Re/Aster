@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 import type { ToolCallPayload } from '../providers/types.js';
 import { estimateMessageTokens } from '../runtime/tokenizer.js';
 

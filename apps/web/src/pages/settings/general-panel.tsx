@@ -6,7 +6,7 @@ import { getThemePref, setThemePref, type ThemePref } from '../../lib/theme';
 import { useAppData } from '../../state/app';
 import type { DiagnosticsSnapshot, UpdateState } from '../../types';
 
-const FEEDBACK_URL = 'https://github.com/glass-harness/glass-harness/issues';
+const FEEDBACK_URL = 'https://github.com/aster/aster/issues';
 
 const UPDATE_STATUS_KEYS: Record<UpdateState['status'], TranslationKey> = {
   idle: 'general.updateStatus.idle',

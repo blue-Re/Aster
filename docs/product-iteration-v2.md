@@ -1,4 +1,4 @@
-# Agent Harness 产品迭代设计 v2
+# Aster 产品迭代设计 v2
 
 > 版本：v2.0（设计定稿并完成 M1）｜日期：2026-12-23｜状态：M1 已实现，Windows Computer Use 待真机复验  
 > 关联：[产品路线图](product-roadmap.md) · [架构说明](architecture.md) · [记忆与知识库设计](memory-knowledge-design.md)  
@@ -279,7 +279,7 @@ computer tool
 
 1. **注入优先级**：
    - 系统安全约束；
-   - 项目级 `.agent-harness/rules/*.md` / `AGENTS.md`；
+   - 项目级 `.aster/rules/*.md` / `AGENTS.md`；
    - 用户级规则；
    - 内置工程基线。
 2. **工程基线**只负责“底线”，不覆盖项目已有风格：
@@ -290,7 +290,7 @@ computer tool
    - 代码修改后必须 `git diff` + 相关检查，报告验证结果。
 3. **可发现入口**：
    - 设置 → 扩展 → 规则：一键插入“工程规范模板”到编辑器；
-   - 提示项目级规则放到 `<workspace>/.agent-harness/rules/` 或 `AGENTS.md`；
+   - 提示项目级规则放到 `<workspace>/.aster/rules/` 或 `AGENTS.md`；
    - 以后可做“扫描 package.json / pyproject.toml / go.mod 自动生成规范草案”，先预览再写入，不静默改用户项目。
 
 #### 验收

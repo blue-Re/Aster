@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { createMcpServerSchema, mcpTestSchema, updateMcpServerSchema } from '@agent-harness/contracts';
+import { createMcpServerSchema, mcpTestSchema, updateMcpServerSchema } from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { McpServerRepository, type McpServerRow } from '../../repositories/mcp.js';
 import { McpManager } from '../../services/mcp/manager.js';

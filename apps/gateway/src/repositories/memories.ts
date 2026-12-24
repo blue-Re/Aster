@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { HarnessDb } from '@agent-harness/db';
-import type { MemoryKind, MemoryStatus } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import type { MemoryKind, MemoryStatus } from '@aster/contracts';
 
 export type MemoryRow = {
   id: string;

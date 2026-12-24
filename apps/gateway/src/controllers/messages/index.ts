@@ -4,7 +4,7 @@ import {
   sendMessageSchema,
   storedAttachmentSchema,
   type StoredAttachment,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { ConversationRepository } from '../../repositories/conversations.js';
 import { MessageRepository } from '../../repositories/messages.js';

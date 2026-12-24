@@ -13,9 +13,9 @@ const SCREENCAPTURE = '/usr/sbin/screencapture';
 const SCREENSHOT_LIMIT = 40;
 
 const ACCESSIBILITY_HINT =
-  '缺少 macOS 辅助功能权限。请打开「系统设置 → 隐私与安全性 → 辅助功能」，允许 Glass Harness（开发模式通常是终端或 Electron），然后重试。';
+  '缺少 macOS 辅助功能权限。请打开「系统设置 → 隐私与安全性 → 辅助功能」，允许 Aster（开发模式通常是终端或 Electron），然后重试。';
 const SCREEN_RECORDING_HINT =
-  'macOS 截图失败或文件异常。请打开「系统设置 → 隐私与安全性 → 屏幕录制」，允许 Glass Harness（开发模式通常是终端或 Electron），然后重试。';
+  'macOS 截图失败或文件异常。请打开「系统设置 → 隐私与安全性 → 屏幕录制」，允许 Aster（开发模式通常是终端或 Electron），然后重试。';
 
 const STATE_SCRIPT = `
 ObjC.import('AppKit');
@@ -277,7 +277,7 @@ function humanizeMacError(error: unknown): Error {
     return new Error(ACCESSIBILITY_HINT);
   }
   if (/apple events|automation|not authorized/i.test(text)) {
-    return new Error('缺少 macOS 自动化权限：请允许 Glass Harness（开发模式为终端或 Electron）控制 System Events。');
+    return new Error('缺少 macOS 自动化权限：请允许 Aster（开发模式为终端或 Electron）控制 System Events。');
   }
   return new Error(`macOS 自动化执行失败：${text.slice(0, 900) || '未知错误'}`);
 }
@@ -519,7 +519,7 @@ function clampWait(value: unknown): number {
 }
 
 function screenshotDir(context: ToolExecutionContext): string {
-  const base = context.dataDir || path.join(tmpdir(), 'agent-harness');
+  const base = context.dataDir || path.join(tmpdir(), 'aster');
   const dir = path.join(base, 'computer-screenshots');
   mkdirSync(dir, { recursive: true });
   return dir;

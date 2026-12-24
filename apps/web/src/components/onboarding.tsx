@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { BrandMark } from './brand-mark';
 import { Icon } from './icons';
 import { Select } from './select';
 import { useI18n, type TranslationKey } from '../lib/i18n';
@@ -219,7 +220,7 @@ export function Onboarding({
     <div className="onboarding-overlay">
       <div className="onboarding-card">
         <div className="onboarding-head">
-          <div className="brand-mark">GH</div>
+          <BrandMark size={32} />
           <div>
             <h1>{t('onboarding.title')}</h1>
             <p>{t('onboarding.subtitle')}</p>

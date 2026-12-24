@@ -32,7 +32,7 @@ export class PluginController {
   async exportBundle(ctx: Context) {
     const bundle = exportUserBundle(config.dataDir);
     ctx.set('Content-Type', 'application/json; charset=utf-8');
-    ctx.set('Content-Disposition', 'attachment; filename="glass-harness-plugin.json"');
+    ctx.set('Content-Disposition', 'attachment; filename="aster-plugin.json"');
     ctx.body = JSON.stringify(bundle, null, 2);
   }
 

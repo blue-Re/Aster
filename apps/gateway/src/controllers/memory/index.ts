@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { createMemorySchema, importMemoriesSchema, updateMemorySchema } from '@agent-harness/contracts';
+import { createMemorySchema, importMemoriesSchema, updateMemorySchema } from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { MemoryService } from '../../services/memory/service.js';
 

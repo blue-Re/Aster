@@ -1,4 +1,4 @@
-import type { MemoryKind } from '@agent-harness/contracts';
+import type { MemoryKind } from '@aster/contracts';
 import type { ChatProvider } from '../../providers/types.js';
 import { jaccardSimilarity, tokenSet } from '../../retrieval/tokenize.js';
 import { containsSensitiveMemory, type MemoryOp } from './rules.js';

@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 import { SettingsService } from '../settings/service.js';
+import { projectConfigDir } from '../../runtime/project-config.js';
 import { parseFrontmatter } from './frontmatter.js';
 
 export type SkillScope = 'user' | 'project';
-export type SkillSource = 'agent-harness' | 'claude';
+export type SkillSource = 'aster' | 'claude';
 
 export type SkillInfo = {
   id: string;
@@ -35,14 +36,17 @@ const DISABLED_KEY = 'skills.disabled';
 const MAX_SKILL_FILE_CHARS = 200_000;
 
 export function skillRoots(dataDir: string, workspaceRoot?: string | null): SkillRoot[] {
-  const roots: SkillRoot[] = [{ scope: 'user', source: 'agent-harness', dir: join(dataDir, 'skills'), idPrefix: 'user' }];
+  const roots: SkillRoot[] = [{ scope: 'user', source: 'aster', dir: join(dataDir, 'skills'), idPrefix: 'user' }];
   if (workspaceRoot) {
-    roots.push({
-      scope: 'project',
-      source: 'agent-harness',
-      dir: join(workspaceRoot, '.agent-harness', 'skills'),
-      idPrefix: 'project',
-    });
+    const projectSkills = projectConfigDir(workspaceRoot, 'skills');
+    if (projectSkills) {
+      roots.push({
+        scope: 'project',
+        source: 'aster',
+        dir: projectSkills,
+        idPrefix: 'project',
+      });
+    }
     roots.push({
       scope: 'project',
       source: 'claude',

@@ -1,9 +1,9 @@
 {
-  "name": "@agent-harness/desktop",
+  "name": "@aster/desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "Desktop shell for Agent Harness",
-  "author": "Agent Harness",
+  "description": "Desktop shell for Aster",
+  "author": "Aster",
   "main": "src/main.mjs",
   "scripts": {
     "dev": "wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron src/main.mjs",
@@ -23,9 +23,9 @@
     "wait-on": "9.0.3"
   },
   "build": {
-    "appId": "com.agentharness.desktop",
-    "productName": "Glass Harness",
-    "copyright": "Copyright © 2026 Glass Harness",
+    "appId": "com.aster.workspace",
+    "productName": "Aster",
+    "copyright": "Copyright © 2026 Aster",
     "asar": true,
     "directories": {
       "output": "release",
@@ -42,6 +42,14 @@
       {
         "from": "../gateway/dist/bundle.mjs",
         "to": "gateway/bundle.mjs"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "mac": {
@@ -65,10 +73,11 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.icns"
     },
     "dmg": {
-      "title": "Glass Harness ${version}"
+      "title": "Aster ${version}"
     },
     "win": {
       "target": [
@@ -78,18 +87,22 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "publish": [
       {
         "provider": "generic",
-        "url": "https://updates.glass-harness.dev/desktop",
+        "url": "https://updates.aster.dev/desktop",
         "channel": "latest"
       }
     ]

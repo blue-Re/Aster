@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 
 export type WorkspaceRow = {
   id: string;

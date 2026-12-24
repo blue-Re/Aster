@@ -1,4 +1,4 @@
-import type { ContextPlan } from '@agent-harness/contracts';
+import type { ContextPlan } from '@aster/contracts';
 import type { ProviderMessage, ProviderTool, ToolCallPayload } from '../../providers/types.js';
 import { estimateMessageTokens, estimateTokens } from '../../runtime/tokenizer.js';
 

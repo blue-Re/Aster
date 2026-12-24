@@ -1,4 +1,4 @@
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 import { HttpError, errorMessage } from '../../runtime/errors.js';
 import { AgentRepository } from '../../repositories/agents.js';
 import { ConversationRepository } from '../../repositories/conversations.js';

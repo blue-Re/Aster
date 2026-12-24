@@ -1,8 +1,8 @@
 import type { Context } from 'koa';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { dataDirSchema } from '@agent-harness/contracts';
-import { resetDatabase } from '@agent-harness/db';
+import { dataDirSchema } from '@aster/contracts';
+import { resetDatabase } from '@aster/db';
 import { config, saveDataDirSetting } from '../../config/index.js';
 import { getDb } from '../../db.js';
 import { errorMessage } from '../../runtime/errors.js';

@@ -1,27 +1,28 @@
 {
-  "name": "agent-harness",
+  "name": "aster",
   "version": "1.0.0",
   "private": true,
-  "description": "A local-first agent harness for models, tools, memory and RAG",
+  "description": "Aster — a local-first workspace for agents, models, tools, memory and knowledge",
   "packageManager": "pnpm@11.28.5",
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "pnpm build:packages && concurrently -k -n GATEWAY,WEB,DESKTOP -c cyan,green,yellow \"pnpm dev:gateway\" \"pnpm dev:web\" \"pnpm dev:desktop\"",
-    "dev:gateway": "pnpm --filter @agent-harness/gateway dev",
-    "dev:web": "pnpm --filter @agent-harness/web dev",
-    "dev:desktop": "pnpm --filter @agent-harness/desktop dev",
-    "build": "pnpm build:packages && pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway bundle && pnpm --filter @agent-harness/web build",
-    "build:packages": "pnpm --filter @agent-harness/contracts build && pnpm --filter @agent-harness/db build",
-    "test": "pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway test && pnpm --filter @agent-harness/web test && pnpm --filter @agent-harness/desktop test",
-    "eval": "pnpm --filter @agent-harness/gateway build && pnpm --filter @agent-harness/gateway eval",
+    "dev:gateway": "pnpm --filter @aster/gateway dev",
+    "dev:web": "pnpm --filter @aster/web dev",
+    "dev:desktop": "pnpm --filter @aster/desktop dev",
+    "build": "pnpm build:packages && pnpm --filter @aster/gateway build && pnpm --filter @aster/gateway bundle && pnpm --filter @aster/web build",
+    "build:packages": "pnpm --filter @aster/contracts build && pnpm --filter @aster/db build",
+    "test": "pnpm --filter @aster/gateway build && pnpm --filter @aster/gateway test && pnpm --filter @aster/web test && pnpm --filter @aster/desktop test",
+    "eval": "pnpm --filter @aster/gateway build && pnpm --filter @aster/gateway eval",
     "lint": "pnpm -r --if-present lint",
-    "start:gateway": "pnpm --filter @agent-harness/gateway start",
-    "package": "pnpm build && pnpm --filter @agent-harness/desktop package:dir",
+    "start:gateway": "pnpm --filter @aster/gateway start",
+    "package": "pnpm build && pnpm --filter @aster/desktop package:dir",
     "clean": "pnpm -r exec rm -rf dist 2>/dev/null || true",
-    "package:mac": "pnpm build && pnpm --filter @agent-harness/desktop package:mac",
-    "package:win": "pnpm build && pnpm --filter @agent-harness/desktop package:win"
+    "package:mac": "pnpm build && pnpm --filter @aster/desktop package:mac",
+    "package:win": "pnpm build && pnpm --filter @aster/desktop package:win",
+    "brand:build": "node scripts/build-brand-assets.mjs"
   },
   "devDependencies": {
     "concurrently": "10.1.0",

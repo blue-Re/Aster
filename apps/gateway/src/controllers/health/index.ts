@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { HARNESS_VERSION } from '@agent-harness/contracts';
+import { ASTER_VERSION } from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { getDb } from '../../db.js';
 
@@ -21,8 +21,8 @@ export class HealthController {
 
     ctx.body = {
       status: 'ok',
-      service: 'agent-harness-gateway',
-      version: HARNESS_VERSION,
+      service: 'aster-gateway',
+      version: ASTER_VERSION,
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.round(process.uptime()),
       storage: {

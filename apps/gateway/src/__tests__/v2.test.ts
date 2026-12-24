@@ -45,9 +45,9 @@ test('SSH 工具：通过可替换 ssh 二进制执行并返回 stdout', async (
     'utf8',
   );
   chmodSync(fakeSsh, 0o755);
-  const oldBinary = process.env.HARNESS_SSH_BINARY;
+  const oldBinary = process.env.ASTER_SSH_BINARY;
   const oldArgsFile = process.env.HARNESS_SSH_ARGS_FILE;
-  process.env.HARNESS_SSH_BINARY = fakeSsh;
+  process.env.ASTER_SSH_BINARY = fakeSsh;
   process.env.HARNESS_SSH_ARGS_FILE = argsFile;
   try {
     const outcome = await executeTool(
@@ -66,8 +66,8 @@ test('SSH 工具：通过可替换 ssh 二进制执行并返回 stdout', async (
     const capability = getSshCapability();
     assert.equal(capability.available, true);
   } finally {
-    if (oldBinary === undefined) delete process.env.HARNESS_SSH_BINARY;
-    else process.env.HARNESS_SSH_BINARY = oldBinary;
+    if (oldBinary === undefined) delete process.env.ASTER_SSH_BINARY;
+    else process.env.ASTER_SSH_BINARY = oldBinary;
     if (oldArgsFile === undefined) delete process.env.HARNESS_SSH_ARGS_FILE;
     else process.env.HARNESS_SSH_ARGS_FILE = oldArgsFile;
     rmSync(dir, { recursive: true, force: true });
@@ -87,8 +87,8 @@ test('SSH 工具：认证失败给出可操作错误，不泄露密码', async (
     'utf8',
   );
   chmodSync(fakeSsh, 0o755);
-  const oldBinary = process.env.HARNESS_SSH_BINARY;
-  process.env.HARNESS_SSH_BINARY = fakeSsh;
+  const oldBinary = process.env.ASTER_SSH_BINARY;
+  process.env.ASTER_SSH_BINARY = fakeSsh;
   try {
     const outcome = await executeTool(
       'ssh_exec',
@@ -99,8 +99,8 @@ test('SSH 工具：认证失败给出可操作错误，不泄露密码', async (
     assert.match(outcome.error ?? '', /SSH 认证失败/);
     assert.match(outcome.error ?? '', /不会.*密码|不支持.*密码|不要.*密码|非交互/);
   } finally {
-    if (oldBinary === undefined) delete process.env.HARNESS_SSH_BINARY;
-    else process.env.HARNESS_SSH_BINARY = oldBinary;
+    if (oldBinary === undefined) delete process.env.ASTER_SSH_BINARY;
+    else process.env.ASTER_SSH_BINARY = oldBinary;
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="240" viewBox="0 0 720 240" role="img" aria-labelledby="title desc">
+  <title id="title">Aster</title>
+  <desc id="desc">Aster logo for dark backgrounds.</desc>
+  <defs>
+    <linearGradient id="tile" x1="26" y1="20" x2="134" y2="146" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#272C38"/>
+      <stop offset="0.48" stop-color="#151821"/>
+      <stop offset="1" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="star" x1="52" y1="44" x2="112" y2="118" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE7C0"/>
+      <stop offset="0.48" stop-color="#F0B777"/>
+      <stop offset="1" stop-color="#D27D3E"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(44 44)">
+    <rect width="152" height="152" rx="39" fill="url(#tile)"/>
+    <rect x="0.75" y="0.75" width="150.5" height="150.5" rx="38.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.17" stroke-width="1.5"/>
+    <path d="M76 28C80 50 102 72 124 76C102 80 80 102 76 124C72 102 50 80 28 76C50 72 72 50 76 28Z" fill="url(#star)"/>
+    <circle cx="76" cy="76" r="4.6" fill="#FFF4DC"/>
+  </g>
+  <text x="222" y="139" fill="#F1F2F4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="92" font-weight="650" letter-spacing="-4">Aster</text>
+</svg>

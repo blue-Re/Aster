@@ -1,4 +1,11 @@
-# Agent Harness（Glass Harness）
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/aster-logo-dark.svg" />
+    <img src="assets/brand/aster-logo-light.svg" alt="Aster" width="360" />
+  </picture>
+</p>
+
+# Aster
 
 一个本地优先的桌面 Agent 工作台：流式多轮对话、工具调用循环、上下文预算与自动摘要压缩、记忆提炼与召回、知识库检索，全部运行在一个 Node 进程里，数据落在本机 SQLite。
 
@@ -12,13 +19,13 @@
 - **Computer Use**：对话驱动 `computer` 工具完成看屏、列应用、打开应用 / URL、点击、拖拽、滚动、输入文本和按键；vision 模型可接收本地截图并继续看屏确认。只读拒绝、每步询问逐次审批且不可永久放行、自动模式直接执行。macOS 已实测，需要辅助功能与屏幕录制权限；Windows 已加入 PowerShell / Win32 适配层，**代码完成，需在 Windows 真机复验**，普通桌面无需辅助功能授权，但锁屏和 UAC 提权窗口受系统保护。
 - **远程执行（SSH，v1.2）**：新增 `ssh_exec` 工具，复用系统 OpenSSH、`~/.ssh/config`、密钥文件和 ssh-agent，以非交互方式执行远端命令；带连接/总超时、取消、输出截断、可读错误与高风险审批，不在对话中索取密码。
 - **MCP 客户端**：stdio 与 Streamable HTTP 双传输（自实现 JSON-RPC，不引入 SDK）；MCP 服务配置 / 启停 / 状态 / 测试 / 刷新、资源读取；启用服务端的工具以 `mcp__<server>__<tool>` 自动进入模型工具列表，复用只读 / 每步询问 / 自动权限策略。
-- **技能（Skills）**：扫描用户级 `<dataDir>/skills` 与项目级 `.agent-harness/skills`、`.claude/skills` 下的 `SKILL.md`；启停开关；系统提示只列目录，模型调用 `load_skill` 按需加载完整指令。
+- **技能（Skills）**：扫描用户级 `<dataDir>/skills` 与项目级 `.aster/skills`（兼容旧 `.agent-harness/skills`）、`.claude/skills` 下的 `SKILL.md`；启停开关；系统提示只列目录，模型调用 `load_skill` 按需加载完整指令。
 - **斜杠命令**：`/new` `/compact` `/plan` `/model` `/agent` `/clear` + 自定义命令（`$ARGUMENTS` / `$1…$9` 模板），输入 `/` 弹出命令面板。
 - **规则与工程规范**：`AGENTS.md`（用户级 + 项目级）与 `rules/*.md` 自动注入系统提示；项目规则优先。编码类助手额外注入工程基线（跟随既有命名、减少无关改动、执行项目验证），规则页可一键插入项目编码规范模板。
 - **子 agent**：`run_subagent` 并行委派 1–4 个独立上下文子任务（只读工具白名单、禁止递归），子 run 独立落库并回传结论，不污染主会话。
 - **自动化**：手动 / 固定间隔 / 每天定时任务；后台调度器新建独立会话执行并记录；设置 → 自动化。
 - **评测、回放与运行体检**：金标准用例 + 断言（contains / not_contains / regex / tool_used / tool_not_used）、逐用例报告导出、历史 run 一键回放对比；`pnpm eval -- --suite <套件>` CLI；评测页新增最近运行成功率、P50/P95、平均工具步骤、失败分类与 SSH / Computer Use / 模型 / 知识库能力状态。
-- **插件**：内置精选插件目录（代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手）+ 插件包（`glass-harness-plugin` JSON）导入 / 导出（技能 + 自定义命令）；设置 → 扩展 → 插件。
+- **插件**：内置精选插件目录（代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手）+ 插件包（`aster-plugin` JSON）导入 / 导出（技能 + 自定义命令）；设置 → 扩展 → 插件。
 - **示例任务库 & Onboarding 2.0**：11 个中英双语模板（写作 / 编程 / 分析 / 自动化），欢迎页分类筛选 + 一键填入；引导完成页可直接从示例任务开始。
 - **主题与语言**：深色 / 浅色 / 跟随系统；简体中文 / English（核心界面文案，设置 → 通用切换）。
 - **分发与自动更新**：electron-builder 产出 macOS dmg + zip（arm64 / x64）、Windows NSIS x64 配置；`electron-updater` 检查更新 / 下载进度 / 重启安装（设置 → 通用 → 版本与更新）；`latest-mac.yml` 更新元数据；签名与公证走环境变量（见 `docs/release.md`）。
@@ -45,14 +52,14 @@
 要求 Node >= 24（使用内置 `node:sqlite`）。
 
 ```bash
-cd agent-harness
+cd aster
 pnpm install
 pnpm dev          # gateway + web + electron 一起启动
 ```
 
 首次打开默认模型指向本机 Ollama 的 `qwen2.5:3b`（`http://127.0.0.1:11434/v1`）。在「设置 → 模型」可以添加任何 OpenAI-compatible 服务；Ollama 在线时会自动发现本机模型并读取真实上下文长度。要让它真正操作文件，在对话顶部「选择工作区」指向一个本地目录，并在「设置 → 助手」里启用需要的工具；写代码可直接选内置「编码工程师」。电脑操控需在助手中启用 `computer`：macOS 按提示授予辅助功能 / 屏幕录制权限，Windows 走 PowerShell / Win32 适配层（需真机验证）；视觉模型才能理解截图。远程执行需启用 `ssh_exec`，并提前配置 SSH 密钥或 ssh-agent。
 
-数据默认保存在 `~/.agent-harness/harness.db`（可用 `HARNESS_DATA_DIR` 覆盖；打包后的桌面端使用系统应用数据目录）。
+数据默认保存在 `~/.aster/harness.db`（可用 `ASTER_DATA_DIR` 覆盖；打包后的桌面端使用系统应用数据目录）。
 
 常用命令：
 
@@ -63,7 +70,7 @@ pnpm test               # 编译并运行网关全部测试
 pnpm eval -- --list     # 列出评测套件；pnpm eval -- --suite <套件> [--out report.md] 重复执行评测
 pnpm package            # 构建并打包当前平台（electron-builder）
 pnpm package:mac        # macOS dmg + zip（arm64 与 x64）
-pnpm package:win        # Windows NSIS x64（需在 Windows 构建机执行）
+pnpm package:win        # Windows NSIS x64（可在 macOS 交叉构建，建议在 Windows 真机复验）
 ```
 
 只跑后端：
@@ -89,7 +96,7 @@ docs                 架构说明、产品路线图、发布手册、发布说�
 - `POST /api/conversations/:id/messages` → SSE：`run_started`、`context`、`message_delta`、`tool_call`、`tool_result`、`usage`、`memory`、`done`、`error`
 - `POST /api/runs/:id/cancel` 取消运行
 - `GET/POST/PATCH/DELETE /api/memories`、`/api/knowledge-bases`、`/api/models`、`/api/agents`、`/api/conversations` 等资源化接口
-- `GET /api/health` 运行时状态（版本、存储位置、Ollama 探测、数据统计）；`GET /api/diagnostics/overview` Harness 能力状态与最近运行质量
+- `GET /api/health` 运行时状态（版本、存储位置、Ollama 探测、数据统计）；`GET /api/diagnostics/overview` 能力状态与最近运行质量
 - `POST /api/models/test`、`POST /api/models/discover-remote`、`PUT/DELETE /api/models/:id/secret` 模型连接测试 / 发现 / 密钥；连接失败返回稳定类别（auth / rate_limit / timeout / protocol 等）与重试提示
 - `POST /api/conversations/:id/messages/:messageId/rerun` 重新生成 / 编辑后重发 / 重试
 - `GET /api/conversations?q=` 会话搜索（标题 + 内容）；`GET /api/conversations/:id/export?format=markdown|json` 导出
@@ -106,6 +113,16 @@ docs                 架构说明、产品路线图、发布手册、发布说�
 更细的运行时设计见 [docs/architecture.md](docs/architecture.md)。
 
 产品迭代与一期验收记录见 [docs/product-roadmap.md](docs/product-roadmap.md)；v1.2 产品迭代设计见 [docs/product-iteration-v2.md](docs/product-iteration-v2.md)；记忆与知识库设计见 [docs/memory-knowledge-design.md](docs/memory-knowledge-design.md)；版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 品牌与图标
+
+- 品牌名：**Aster**（星；本地优先的 Agent 工作台）
+- 主色：暖琥珀 `#E3A869` / 深墨玻璃 `#151821`
+- 源文件：`assets/brand/aster-mark.svg`、`aster-logo-dark.svg`、`aster-logo-light.svg`
+- 桌面图标：`apps/desktop/build/icon.icns`（macOS）、`apps/desktop/build/icon.ico`（Windows 7 档尺寸）、`apps/desktop/build/icon.png`（1024）
+- 网页图标：`apps/web/public/favicon.*`、`apple-touch-icon.png`
+- 详细规范：`assets/brand/README.md`
+- 重新生成（macOS 自带 `sips` / `iconutil`）：`pnpm brand:build`
 
 ## 发布与文档
 

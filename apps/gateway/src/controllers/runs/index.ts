@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { replayRunSchema } from '@agent-harness/contracts';
+import { replayRunSchema } from '@aster/contracts';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { getDb } from '../../db.js';

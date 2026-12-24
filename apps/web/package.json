@@ -1,5 +1,5 @@
 {
-  "name": "@agent-harness/web",
+  "name": "@aster/web",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@agent-harness/contracts": "workspace:*",
+    "@aster/contracts": "workspace:*",
     "@vitejs/plugin-react": "5.2.0",
     "i18next": "27.2.16",
     "react": "19.3.1",

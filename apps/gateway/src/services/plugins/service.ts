@@ -1,7 +1,8 @@
 import { createUserSkill, listSkills } from '../skills/service.js';
 import { listCommands, saveUserCommand } from '../commands/service.js';
 
-export const PLUGIN_FORMAT = 'glass-harness-plugin';
+export const PLUGIN_FORMAT = 'aster-plugin';
+export const LEGACY_PLUGIN_FORMATS = ['glass-harness-plugin'] as const;
 export const PLUGIN_FORMAT_VERSION = 1;
 
 export type PluginSkillDef = { name: string; description: string; content: string };
@@ -50,7 +51,7 @@ export const PLUGIN_CATALOG: PluginCatalogItem[] = [
     id: 'code-review-kit',
     name: '代码审查工具箱',
     description: '按「正确性 → 边界条件 → 安全 → 可维护性 → 测试」的顺序审查改动，输出分级问题与修复建议。',
-    author: 'Glass Harness',
+    author: 'Aster',
     version: '1.0.0',
     tags: ['编程', '审查'],
     skills: [
@@ -89,7 +90,7 @@ export const PLUGIN_CATALOG: PluginCatalogItem[] = [
     id: 'weekly-report',
     name: '周报与复盘',
     description: '把零散的工作要点整理成结构清晰的周报：本周完成 / 进行中 / 风险 / 下周计划。',
-    author: 'Glass Harness',
+    author: 'Aster',
     version: '1.0.0',
     tags: ['写作', '效率'],
     skills: [
@@ -122,7 +123,7 @@ export const PLUGIN_CATALOG: PluginCatalogItem[] = [
     id: 'meeting-notes',
     name: '会议纪要',
     description: '从会议记录或录音转写里提炼结论、待办、负责人和截止时间。',
-    author: 'Glass Harness',
+    author: 'Aster',
     version: '1.0.0',
     tags: ['写作', '会议'],
     skills: [
@@ -155,7 +156,7 @@ export const PLUGIN_CATALOG: PluginCatalogItem[] = [
     id: 'release-notes',
     name: '发布说明助手',
     description: '把提交记录或变更列表整理成面向用户的版本发布说明：新增 / 改进 / 修复 / 升级提示。',
-    author: 'Glass Harness',
+    author: 'Aster',
     version: '1.0.0',
     tags: ['发布', '写作'],
     skills: [
@@ -230,7 +231,7 @@ export function installCatalogPlugin(dataDir: string, pluginId: string): PluginI
 /** 把当前用户级技能与自定义命令打包成可分享的插件包 */
 export function exportUserBundle(dataDir: string): PluginBundle {
   const skills = listSkills({ dataDir })
-    .filter((skill) => skill.scope === 'user' && skill.source === 'agent-harness')
+    .filter((skill) => skill.scope === 'user' && skill.source === 'aster')
     .map((skill) => ({
       name: skill.id.slice('user:'.length),
       description: skill.description,
@@ -249,7 +250,7 @@ export function exportUserBundle(dataDir: string): PluginBundle {
     format: PLUGIN_FORMAT,
     formatVersion: PLUGIN_FORMAT_VERSION,
     name: `我的技能与命令 · ${now}`,
-    description: '由 Glass Harness 导出的用户级技能与命令插件包',
+    description: '由 Aster 导出的用户级技能与命令插件包',
     exportedAt: new Date().toISOString(),
     skills,
     commands,
@@ -263,8 +264,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** 解析并校验插件包（导入前先整体校验，避免装到一半失败） */
 export function parsePluginBundle(raw: unknown): PluginBundle {
   if (!isRecord(raw)) throw new Error('插件包格式不正确：应为 JSON 对象');
-  if (raw.format !== undefined && raw.format !== PLUGIN_FORMAT) {
-    throw new Error('不是 Glass Harness 插件包（format 字段不匹配）');
+  if (
+    raw.format !== undefined &&
+    raw.format !== PLUGIN_FORMAT &&
+    !LEGACY_PLUGIN_FORMATS.includes(raw.format as (typeof LEGACY_PLUGIN_FORMATS)[number])
+  ) {
+    throw new Error('不是 Aster 插件包（format 字段不匹配）');
   }
   const version = raw.formatVersion === undefined ? 1 : Number(raw.formatVersion);
   if (!Number.isInteger(version) || version < 1 || version > PLUGIN_FORMAT_VERSION) {
@@ -340,7 +345,7 @@ export function importPluginBundle(
 }
 
 export function summarizeInstalled(dataDir: string): { skills: number; commands: number } {
-  const skills = listSkills({ dataDir }).filter((skill) => skill.scope === 'user' && skill.source === 'agent-harness').length;
+  const skills = listSkills({ dataDir }).filter((skill) => skill.scope === 'user' && skill.source === 'aster').length;
   const commands = listCommands({ dataDir }).filter((command) => command.scope === 'user').length;
   return { skills, commands };
 }

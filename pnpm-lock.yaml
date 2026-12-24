@@ -45,10 +45,10 @@ importers:
 
   apps/gateway:
     dependencies:
-      '@agent-harness/contracts':
+      '@aster/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@agent-harness/db':
+      '@aster/db':
         specifier: workspace:*
         version: link:../../packages/db
       '@koa/cors':
@@ -100,7 +100,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@agent-harness/contracts':
+      '@aster/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@vitejs/plugin-react':

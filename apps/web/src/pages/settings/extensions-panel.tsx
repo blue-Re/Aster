@@ -689,7 +689,7 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
                 >
                   {skill.enabled ? t('common.disable') : t('common.enable')}
                 </button>
-                {skill.scope === 'user' && skill.source === 'agent-harness' && (
+                {skill.scope === 'user' && skill.source === 'aster' && (
                   <button
                     className="btn btn-ghost btn-sm danger"
                     onClick={() => void remove(skill)}
@@ -1122,7 +1122,7 @@ function PluginsSection() {
     setNotice('');
     try {
       const text = await api.exportPluginBundle();
-      downloadJsonFile('glass-harness-plugin.json', text);
+      downloadJsonFile('aster-plugin.json', text);
       setNotice(t('extensions.plugins.exported'));
     } catch (reason: any) {
       setError(reason?.message ?? t('extensions.plugins.exportFailed'));

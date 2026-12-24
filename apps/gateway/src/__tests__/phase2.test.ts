@@ -22,7 +22,7 @@ let evaluateToolPolicy!: (typeof import('../runtime/tools/index.js'))['evaluateT
 let executeTool!: (typeof import('../runtime/tools/index.js'))['executeTool'];
 
 const dataDir = mkdtempSync(join(tmpdir(), 'harness-p2-'));
-process.env.HARNESS_DATA_DIR = dataDir;
+process.env.ASTER_DATA_DIR = dataDir;
 process.env.GATEWAY_PORT = '0';
 process.env.MEMORY_EXTRACTION = 'off';
 process.env.LOG_LEVEL = 'error';

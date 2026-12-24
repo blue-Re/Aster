@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { BrandMark } from '../components/brand-mark';
 import { CommandPalette, type PaletteAction } from '../components/command-palette';
 import { Icon } from '../components/icons';
 import { Onboarding } from '../components/onboarding';
@@ -294,8 +295,8 @@ export function AppLayout() {
       <div className="window-drag" aria-hidden="true" />
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">GH</div>
-          <span className="brand-name">Glass Harness</span>
+          <BrandMark size={26} />
+          <span className="brand-name">Aster</span>
         </div>
 
         <button className="new-chat-btn" onClick={openNewChat}>

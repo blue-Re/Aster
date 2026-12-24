@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { approvalDecisionInputSchema, questionAnswerSchema } from '@agent-harness/contracts';
+import { approvalDecisionInputSchema, questionAnswerSchema } from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { ApprovalRepository } from '../../repositories/approvals.js';
 import { resolveInteraction } from '../../runtime/interactions.js';

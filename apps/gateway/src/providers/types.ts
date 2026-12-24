@@ -1,4 +1,4 @@
-import type { ReasoningEffort } from '@agent-harness/contracts';
+import type { ReasoningEffort } from '@aster/contracts';
 
 export type ToolCallPayload = {
   id: string;

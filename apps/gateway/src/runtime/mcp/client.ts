@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { HARNESS_VERSION } from '@agent-harness/contracts';
+import { ASTER_VERSION } from '@aster/contracts';
 import type { JsonSchema } from '../tools/types.js';
 
 /** 客户端声明的 MCP 协议版本；服务端会在 initialize 响应里返回它实际支持的版本 */
@@ -544,7 +544,7 @@ export class McpClient {
         {
           protocolVersion: MCP_PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: 'glass-harness', version: HARNESS_VERSION },
+          clientInfo: { name: 'aster', version: ASTER_VERSION },
         },
         { timeoutMs: 20_000 },
       )) as Record<string, unknown> | null;

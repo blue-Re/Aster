@@ -1,5 +1,5 @@
-import type { HarnessDb } from '@agent-harness/db';
-import type { CreateKnowledgeBaseInput, CreateKnowledgeDocumentInput } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import type { CreateKnowledgeBaseInput, CreateKnowledgeDocumentInput } from '@aster/contracts';
 import {
   KnowledgeRepository,
   type KnowledgeBaseRow,

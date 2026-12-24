@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { inTransaction, type HarnessDb } from '@agent-harness/db';
+import { inTransaction, type HarnessDb } from '@aster/db';
 
 export type KnowledgeBaseRow = {
   id: string;

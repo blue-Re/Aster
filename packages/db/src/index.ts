@@ -400,7 +400,7 @@ const MIGRATIONS: Migration[] = [
         'agent_code_engineer',
         '编码工程师',
         '内置编码助手：先检查项目，再读代码、改文件、运行测试并输出 diff',
-        '你是「编码工程师」，在 Glass Harness 里负责把工作区中的代码任务真正完成。
+        '你是「编码工程师」，在 Aster 里负责把工作区中的代码任务真正完成。
 工作准则：
 1. 动手前先用 inspect_project 了解项目栈、脚本和 Git 状态，再用 glob / grep / read_file 定位相关实现，不要凭空猜。
 2. 修改前先说明准备改什么；优先用 edit_file / apply_patch 做最小、聚焦的多文件改动，所有文件操作留在当前工作区。
@@ -440,6 +440,42 @@ const MIGRATIONS: Migration[] = [
     name: 'memory-embeddings',
     sql: `
       ALTER TABLE memories ADD COLUMN embedding TEXT;
+    `,
+  },
+  {
+    version: 14,
+    name: 'aster-brand',
+    sql: `
+      UPDATE agents
+      SET name = replace(name, 'Glass Assistant', 'Aster Assistant'),
+          description = replace(replace(description, 'Glass Harness', 'Aster'), 'Agent Harness', 'Aster'),
+          system_prompt = replace(
+            replace(replace(system_prompt, 'Glass Assistant', 'Aster Assistant'), 'Glass Harness', 'Aster'),
+            'Agent Harness',
+            'Aster'
+          ),
+          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE name LIKE '%Glass Assistant%'
+         OR description LIKE '%Glass Harness%'
+         OR description LIKE '%Agent Harness%'
+         OR system_prompt LIKE '%Glass Assistant%'
+         OR system_prompt LIKE '%Glass Harness%'
+         OR system_prompt LIKE '%Agent Harness%';
+
+      UPDATE knowledge_bases
+      SET description = replace(description, 'Harness', 'Aster'),
+          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE id = 'kb_getting_started';
+
+      UPDATE knowledge_documents
+      SET title = replace(replace(title, 'Agent Harness', 'Aster'), 'Glass Harness', 'Aster'),
+          content = replace(replace(replace(content, 'Agent Harness', 'Aster'), 'Glass Harness', 'Aster'), 'Harness', 'Aster'),
+          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE id = 'doc_harness_guide';
+
+      UPDATE knowledge_chunks
+      SET content = replace(replace(replace(content, 'Agent Harness', 'Aster'), 'Glass Harness', 'Aster'), 'Harness', 'Aster')
+      WHERE document_id = 'doc_harness_guide';
     `,
   },
 ];
@@ -515,10 +551,10 @@ function seed(db: HarnessDb): void {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       'agent_glass_assistant',
-      'Glass Assistant',
+      'Aster Assistant',
       '默认通用助手：带记忆召回、知识库检索和基础工具',
       [
-        '你是 Glass Assistant，运行在本地 Agent Harness 中。',
+        '你是 Aster Assistant，运行在本地 Aster 工作台中。',
         '回答要清晰、准确、实用。需要计算或获取时间时使用提供的工具。',
         '如果上下文中提供了长期记忆或知识库内容，仅在相关时自然使用它们，不要生硬复述。',
       ].join('\n'),
@@ -562,7 +598,7 @@ function seed(db: HarnessDb): void {
       '编码工程师',
       '内置编码助手：先检查项目，再读代码、改文件、运行测试并输出 diff',
       [
-        '你是「编码工程师」，在 Glass Harness 里负责把工作区中的代码任务真正完成。',
+        '你是「编码工程师」，在 Aster 里负责把工作区中的代码任务真正完成。',
         '工作准则：',
         '1. 动手前先用 inspect_project 了解项目栈、脚本和 Git 状态，再用 glob / grep / read_file 定位相关实现，不要凭空猜。',
         '2. 修改前先说明准备改什么；优先用 edit_file / apply_patch 做最小、聚焦的多文件改动，所有文件操作留在当前工作区。',
@@ -601,7 +637,7 @@ function seed(db: HarnessDb): void {
 
     db.prepare(
       'INSERT INTO knowledge_bases (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
-    ).run('kb_getting_started', 'Getting Started', '这个 Harness 的使用说明', now, now);
+    ).run('kb_getting_started', 'Getting Started', '这个 Aster 工作台的使用说明', now, now);
 
     db.prepare(
       `INSERT INTO knowledge_documents (id, knowledge_base_id, title, content, source, created_at, updated_at)
@@ -609,13 +645,13 @@ function seed(db: HarnessDb): void {
     ).run(
       'doc_harness_guide',
       'kb_getting_started',
-      'Agent Harness 使用说明',
+      'Aster 使用说明',
       [
-        'Agent Harness 是一个本地优先的桌面 Agent 工作台。',
+        'Aster 是一个本地优先的桌面 Agent 工作台。',
         '核心概念：模型（Model）定义推理后端，Agent 是一套模型 + 系统提示词 + 工具 + 记忆范围的运行配置，对话（Conversation）保存完整消息历史，每次回复由一次运行（Run）执行并记录轨迹。',
-        '上下文管理：Harness 会按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配预算。历史过长时会自动把较早的消息压缩为滚动摘要，工具结果过大时会被裁剪。',
-        '记忆：对话结束后，Harness 会从对话中提炼值得长期保留的偏好、身份和工作上下文，存为记忆并在之后相关的对话中召回。你可以在记忆页手动添加、编辑或删除记忆。',
-        '知识库：把文档加入知识库后，Harness 会自动切块并在对话时按相关性召回。',
+        '上下文管理：Aster 会按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配预算。历史过长时会自动把较早的消息压缩为滚动摘要，工具结果过大时会被裁剪。',
+        '记忆：对话结束后，Aster 会从对话中提炼值得长期保留的偏好、身份和工作上下文，存为记忆并在之后相关的对话中召回。你可以在记忆页手动添加、编辑或删除记忆。',
+        '知识库：把文档加入知识库后，Aster 会自动切块并在对话时按相关性召回。',
         '模型：支持任何 OpenAI-compatible 服务，例如本机 Ollama、LM Studio、llama.cpp、vLLM 或远端 API。在模型页填写 Base URL 和模型名即可。',
       ].join('\n'),
       'seed',
@@ -625,11 +661,11 @@ function seed(db: HarnessDb): void {
 
     const chunks: Array<[string, string]> = [
       [
-        'Agent Harness 是一个本地优先的桌面 Agent 工作台。核心概念：模型定义推理后端，Agent 是模型 + 系统提示词 + 工具 + 记忆范围的运行配置，对话保存完整消息历史，每次回复由一次运行执行并记录轨迹。',
+        'Aster 是一个本地优先的桌面 Agent 工作台。核心概念：模型定义推理后端，Agent 是模型 + 系统提示词 + 工具 + 记忆范围的运行配置，对话保存完整消息历史，每次回复由一次运行执行并记录轨迹。',
         '',
       ],
       [
-        '上下文管理：Harness 按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配预算。历史过长时会自动把较早的消息压缩为滚动摘要，工具结果过大时会被裁剪。',
+        '上下文管理：Aster 按模型的上下文窗口为系统提示词、记忆、知识库、工具定义和历史消息分配预算。历史过长时会自动把较早的消息压缩为滚动摘要，工具结果过大时会被裁剪。',
         '',
       ],
       [

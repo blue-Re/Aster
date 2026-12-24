@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 import { SettingsService } from '../settings/service.js';
+import { projectConfigDir } from '../../runtime/project-config.js';
 
 export type RuleScope = 'user' | 'project';
 
@@ -24,7 +25,7 @@ export type RulesCollection = {
 };
 
 export const ENGINEERING_BASELINE = [
-  '以下工程基线只在编码/文件修改任务中生效；项目自己的 AGENTS.md / .agent-harness/rules 优先级更高。',
+  '以下工程基线只在编码/文件修改任务中生效；项目自己的 AGENTS.md / .aster/rules 优先级更高。',
   '1. 修改前先读项目规则、格式化/检查配置和最相近的现有实现，文件命名、目录布局、导入方式、错误处理、日志和注释语言必须跟随已有项目。',
   '2. 只做与任务相关的最小改动，不顺手重排无关代码，不无故引入新依赖、新目录或新风格。',
   '3. 使用项目已有的包管理器和脚本执行验证；修改代码后运行最相关的测试、类型检查或构建，并阅读实际结果。',
@@ -33,7 +34,7 @@ export const ENGINEERING_BASELINE = [
 
 export const CODING_RULE_TEMPLATE = `# 项目编码规范
 
-> 本文件放在项目根目录 AGENTS.md 或 .agent-harness/rules/ 下，Glass Harness 会在编码任务中优先遵守。
+> 本文件放在项目根目录 AGENTS.md 或 .aster/rules/ 下，Aster 会在编码任务中优先遵守。
 
 ## 项目约定
 
@@ -102,7 +103,7 @@ function listMarkdown(dir: string, prefix: string, scope: RuleScope): RuleSource
   }
 }
 
-/** 规则来源：用户级 AGENTS.md + rules/*.md；项目级 AGENTS.md + .agent-harness/rules/*.md */
+/** 规则来源：用户级 AGENTS.md + rules/*.md；项目级 AGENTS.md + .aster/rules/*.md（兼容旧 .agent-harness/rules） */
 export function ruleSources(options: { dataDir: string; workspaceRoot?: string | null }): RuleSource[] {
   const sources: RuleSource[] = [];
   const userAgents = join(options.dataDir, 'AGENTS.md');
@@ -113,9 +114,8 @@ export function ruleSources(options: { dataDir: string; workspaceRoot?: string |
     if (existsSync(projectAgents)) {
       sources.push({ id: 'project:AGENTS.md', scope: 'project', name: 'AGENTS.md', path: projectAgents });
     }
-    sources.push(
-      ...listMarkdown(join(options.workspaceRoot, '.agent-harness', 'rules'), 'project', 'project'),
-    );
+    const projectRules = projectConfigDir(options.workspaceRoot, 'rules');
+    if (projectRules) sources.push(...listMarkdown(projectRules, 'project', 'project'));
   }
   return sources;
 }

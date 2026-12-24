@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">Aster app icon</title>
+  <desc id="desc">A dark glass rounded tile with a warm four-point star.</desc>
+  <defs>
+    <linearGradient id="tile" x1="160" y1="120" x2="860" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#272C38"/>
+      <stop offset="0.48" stop-color="#151821"/>
+      <stop offset="1" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="200" y1="100" x2="820" y2="930" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.1"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 512) rotate(90) scale(360)">
+      <stop offset="0" stop-color="#E3A869" stop-opacity="0.22"/>
+      <stop offset="0.56" stop-color="#E3A869" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#E3A869" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="star" x1="360" y1="290" x2="670" y2="750" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE7C0"/>
+      <stop offset="0.48" stop-color="#F0B777"/>
+      <stop offset="1" stop-color="#D27D3E"/>
+    </linearGradient>
+    <filter id="shadow" x="380" y="320" width="264" height="264" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+    <clipPath id="tileClip">
+      <rect x="64" y="64" width="896" height="896" rx="226"/>
+    </clipPath>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="226" fill="url(#tile)"/>
+  <g clip-path="url(#tileClip)">
+    <circle cx="512" cy="512" r="360" fill="url(#halo)"/>
+    <path d="M64 380C230 224 434 138 694 114L958 114L958 200C708 214 472 304 300 448C218 518 142 598 64 682Z" fill="#FFFFFF" opacity="0.035"/>
+    <circle cx="512" cy="512" r="330" fill="none" stroke="#FFFFFF" stroke-opacity="0.075" stroke-width="3"/>
+    <circle cx="512" cy="512" r="330" fill="none" stroke="url(#edge)" stroke-opacity="0.8" stroke-width="5" stroke-dasharray="880 1193" stroke-linecap="round" transform="rotate(-78 512 512)"/>
+  </g>
+  <rect x="67.5" y="67.5" width="889" height="889" rx="222.5" fill="none" stroke="url(#edge)" stroke-width="7"/>
+  <ellipse cx="512" cy="546" rx="104" ry="78" fill="#D98745" opacity="0.28" filter="url(#shadow)"/>
+  <path d="M512 252C532 378 646 492 772 512C646 532 532 646 512 772C492 646 378 532 252 512C378 492 492 378 512 252Z" fill="url(#star)"/>
+  <path d="M512 318C526 406 618 498 706 512C618 526 526 618 512 706C498 618 406 526 318 512C406 498 498 406 512 318Z" fill="none" stroke="#FFF4DD" stroke-opacity="0.26" stroke-width="5"/>
+  <circle cx="512" cy="512" r="21" fill="#FFF4DC" opacity="0.95"/>
+</svg>

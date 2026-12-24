@@ -1,6 +1,6 @@
-# Glass Harness 产品迭代文档
+# Aster 产品迭代文档
 
-> 版本：Draft 1.1 ｜ 日期：2026-12-23 ｜ 适用范围：agent-harness 桌面版
+> 版本：Draft 1.1 ｜ 日期：2026-12-23 ｜ 适用范围：Aster 桌面版
 > 关联文档：[README](../README.md) · [架构说明](architecture.md) · [v1.2 产品迭代设计](product-iteration-v2.md)
 > 使用方式：**一次只做一期，一期里按编号顺序做**。完成一项就把 `[ ]` 改成 `[x]`，并在 CHANGELOG 记一行；没列进本期的想法一律进 backlog 标阶段，不写代码。
 > 优先级：`P0` 必须做 ｜ `P1` 重要、可后置 ｜ `P2` 以后再说
@@ -9,7 +9,7 @@
 
 ## 0. 一页纸结论
 
-**一句话定位**：Glass Harness 是一个**本地优先、模型无关、过程可观察**的通用 Agent 工作台——把本地或云端模型接进来，给它工作区、工具和记忆，让它把任务干完。
+**一句话定位**：Aster 是一个**本地优先、模型无关、过程可观察**的通用 Agent 工作台——把本地或云端模型接进来，给它工作区、工具和记忆，让它把任务干完。
 
 **目标用户**：想把大模型真正用起来的人——个人开发者、技术型知识工作者、需要在本地/私有模型与云端模型之间切换的团队。
 
@@ -144,7 +144,7 @@
 
 ### 2.6 数据与部署边界
 
-- 默认：本地 SQLite（WAL）单文件，`~/.agent-harness/harness.db`（打包后 userData）。
+- 默认：本地 SQLite（WAL）单文件，`~/.aster/harness.db`（打包后 userData）。
 - 云端模型 = 一个 Provider，不改变数据存储位置；密钥存 OS Keychain（Electron `safeStorage`），DB 只存引用。
 - 服务器 / 团队版（独立泳道）：Postgres + 鉴权 + 多租户；触发条件见 5.8。
 - 数据可携带：对话导出 Markdown / JSON；数据库备份；一键重置。
@@ -295,7 +295,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 **目标**：把产品从"功能控制台"重做成"对话工作台"。不新增重能力，只做减法 + 主流程打磨 + 云端模型接通。
 
-**用户故事**：我是个新用户，装了 Glass Harness，打开就能选 / 配一个模型（本地 Ollama 或云端 API），3 分钟内发出第一句话并拿到流式回答；下次打开还能接着上次的会话聊。
+**用户故事**：我是个新用户，装了 Aster，打开就能选 / 配一个模型（本地 Ollama 或云端 API），3 分钟内发出第一句话并拿到流式回答；下次打开还能接着上次的会话聊。
 
 #### A. 信息架构与页面
 
@@ -417,7 +417,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 - [x] **C3** 危险命令提示：rm -rf、sudo、chmod、curl | sh、网络外发等 → 强制确认
 - [x] **C4** 记住选择：按工具 + 作用域（会话 / 工作区 / 全局）持久化
 - [x] **C5** 审批 / 拒绝写进 run trace
-- [x] **C6**（P1）基础沙箱：工作区边界 + 环境变量白名单 + 超时 / 进程组回收（macOS sandbox-exec 已接入，`HARNESS_SANDBOX=off` 可关闭；写入限制在工作区 / 临时目录 / 缓存目录）
+- [x] **C6**（P1）基础沙箱：工作区边界 + 环境变量白名单 + 超时 / 进程组回收（macOS sandbox-exec 已接入，`ASTER_SANDBOX=off` 可关闭；写入限制在工作区 / 临时目录 / 缓存目录）
 - [x] **C7** 审批超时 / 取消：用户离开时 run 进入 waiting_approval，不自动放行
 
 #### D. 改动审阅与回滚
@@ -565,7 +565,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 ### 5.7 六期（v1.1）：Computer Use + 编码闭环
 
-**目标**：让 Glass Harness 既能「在对话里把代码任务做完」，也能「根据对话真正操作电脑」。不是增加两个聊天模板，而是把工具、权限、视觉回传、项目检查、验证和轨迹连成可工作的闭环。
+**目标**：让 Aster 既能「在对话里把代码任务做完」，也能「根据对话真正操作电脑」。不是增加两个聊天模板，而是把工具、权限、视觉回传、项目检查、验证和轨迹连成可工作的闭环。
 
 **用户故事**
 
@@ -721,7 +721,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 **验证**
 
 - `pnpm test`：24 / 24 通过
-- `pnpm --filter @agent-harness/web build`：通过
+- `pnpm --filter @aster/web build`：通过
 - 浏览器实测：新对话 → 直接输入 → Enter 创建会话 → 流式回答 → 落库 → 侧栏更新；无 console error
 - API 实测：`PATCH /api/conversations/:id { pinned, modelId }` 生效；列表按置顶优先排序；测试会话已删除
 
@@ -743,7 +743,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 **验证**
 
 - `pnpm test`：27 / 27 通过
-- `pnpm --filter @agent-harness/web lint` / `gateway lint`：通过
+- `pnpm --filter @aster/web lint` / `gateway lint`：通过
 - `pnpm build`：通过（contracts / db / gateway bundle / web）
 - 浏览器实测：首次引导（已有模型路径）→ 完成；`⌘K` 命令面板；侧栏按内容搜索命中；新对话 → 发送 → 重新生成 → 编辑「香蕉」并重发 → 消息落库；模型「测试」显示连接成功（233ms）；数据与备份页渲染正常、无 console error
 - API 实测：模型测试 `{ok:true, latencyMs:233}`；discover-remote 返回 5 个 Ollama 模型；临时模型密钥写入后 `secrets.json` 为 `-rw-------`，删除模型后密钥同步清除；backup 生成 `harness-backup-20261223-114627-612.db`（139264 B）
@@ -757,7 +757,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 **数据与后端**
 
-- 迁移 v5：新增 `workspaces`、`file_changes`、`approval_rules`、`approvals` 表；`conversations.workspace_id`、`conversations.permission_mode`（readonly / ask / auto）；默认助手 Glass Assistant 自动补齐新工具
+- 迁移 v5：新增 `workspaces`、`file_changes`、`approval_rules`、`approvals` 表；`conversations.workspace_id`、`conversations.permission_mode`（readonly / ask / auto）；默认助手 Aster Assistant 自动补齐新工具
 - 工作区 API：`GET/POST/DELETE /api/workspaces`、`GET /api/workspaces/:id/tree|file|git`、`GET /api/fs/list`（目录浏览器）
 - 工具（11 个新增）：`list_dir` `glob` `grep` `read_file` `write_file` `edit_file` `apply_patch` `run_command` `ask_user_question` `todo_write`（+ 原有 calculator / current_time）
 - 工具循环改为逐个执行：策略判定 → 审批（SSE `approval_request` / REST 决定）→ 执行（`tool_output` 流式输出）→ `tool_result`（含 fileChanges）→ 落库 steps
@@ -798,7 +798,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 - 补齐 `web_search` / `web_fetch`（Tavily / Brave / DuckDuckGo fallback；SSRF 防护：仅 http/https，默认拒绝本机与内网地址）
 - 补齐 `read_image`（png/jpg/gif/webp 元信息 + `ProviderMessage` 多模态 content parts，vision 模型当轮附图片）
-- `run_command` 接入 macOS `sandbox-exec`：默认开启（darwin），写入限制在工作区 / 临时目录 / 缓存目录；`HARNESS_SANDBOX=off` 可关闭
+- `run_command` 接入 macOS `sandbox-exec`：默认开启（darwin），写入限制在工作区 / 临时目录 / 缓存目录；`ASTER_SANDBOX=off` 可关闭
 - Worktree：`POST /api/workspaces/:id/worktree` + 文件面板「新建工作树」，创建后自动切换为新工作区
 - 「在文件夹中显示」：Electron `shell.openPath` + preload `openPath`
 - 迁移 v6：默认助手补上 `read_image` / `web_search` / `web_fetch`
@@ -897,19 +897,19 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 
 **Skills（A4）**
 
-- 扫描用户级 `<dataDir>/skills/<name>/SKILL.md`、项目级 `<workspace>/.agent-harness/skills` 与 `<workspace>/.claude/skills`；解析 YAML frontmatter（name / description，支持 `|` / `>` 块）
+- 扫描用户级 `<dataDir>/skills/<name>/SKILL.md`、项目级 `<workspace>/.aster/skills` 与 `<workspace>/.claude/skills`；解析 YAML frontmatter（name / description，支持 `|` / `>` 块）
 - 启停状态存 `settings.skills.disabled`；`GET/POST /api/skills`、`POST /api/skills/:id/toggle`、`DELETE /api/skills/:id`（仅用户级）
 - 系统提示注入启用技能的 `<skills>` 目录（只含名称 / 描述 / id）；新增内置工具 `load_skill` 按需返回 SKILL.md 正文（上限 24k 字符）
 
 **斜杠命令（A5）**
 
-- 内置 `/new` `/compact` `/plan` `/model` `/agent` `/clear`（前端执行）；自定义命令扫描 `<dataDir>/commands/*.md`、`<workspace>/.agent-harness/commands/*.md`，支持 `$ARGUMENTS` 与 `$1…$9`、frontmatter description / argument-hint；`GET/POST /api/commands`、`DELETE /api/commands/:name`
+- 内置 `/new` `/compact` `/plan` `/model` `/agent` `/clear`（前端执行）；自定义命令扫描 `<dataDir>/commands/*.md`、`<workspace>/.aster/commands/*.md`，支持 `$ARGUMENTS` 与 `$1…$9`、frontmatter description / argument-hint；`GET/POST /api/commands`、`DELETE /api/commands/:name`
 - 输入框键入 `/` 弹出命令面板（上下键 / Tab / Enter / Esc），`/agent` 通过 `PATCH /api/conversations/:id { agentId }` 切换助手，`/clear` 走 `POST /api/conversations/:id/clear`
 - 顺手修复：`.composer-wrap` 缺 `position: relative`，导致 @ 提及 / 上下文详情 / 斜杠命令弹层相对 `.chat-page` 定位而落在视口上方
 
 **规则（A6）**
 
-- 用户级 `<dataDir>/AGENTS.md`、`<dataDir>/rules/*.md`；项目级 `<workspace>/AGENTS.md`、`<workspace>/.agent-harness/rules/*.md`；单文件 12k 字符 / 总量 24k 字符截断
+- 用户级 `<dataDir>/AGENTS.md`、`<dataDir>/rules/*.md`；项目级 `<workspace>/AGENTS.md`、`<workspace>/.aster/rules/*.md`；单文件 12k 字符 / 总量 24k 字符截断
 - 运行时拼进系统提示 `<rules>` 区块；`settings.rules.enabled` 总开关；`GET /api/rules`、`PUT /api/rules/user`、`PUT /api/rules/settings`
 
 **子 agent（A7）**
@@ -920,7 +920,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 **自动化（A8）**
 
 - 表：`automations` / `automation_runs`；支持「仅手动 / 固定间隔（1–10080 分钟）/ 每天 HH:MM」；权限仅只读 / 自动（无人值守不走逐次审批）；每次运行新建独立会话（标题「任务名 · 时间」，memoryMode off）
-- 网关调度器每 30 秒检查到期任务（`HARNESS_SCHEDULER=off` 可关闭）；`GET/POST/PATCH/DELETE /api/automations`、`POST /:id/run`、`GET /:id/runs`；设置 → 自动化面板（新建 / 编辑 / 启停 / 立即运行 / 运行记录 / 打开会话）
+- 网关调度器每 30 秒检查到期任务（`ASTER_SCHEDULER=off` 可关闭）；`GET/POST/PATCH/DELETE /api/automations`、`POST /:id/run`、`GET /:id/runs`；设置 → 自动化面板（新建 / 编辑 / 启停 / 立即运行 / 运行记录 / 打开会话）
 
 **评测与回放（A9）**
 
@@ -947,13 +947,13 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 **四期补全：插件导入导出 + 插件市场（A10）**
 
 - 内置精选插件目录（4 个）：代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手，每个 = 技能（SKILL.md）+ 自定义命令
-- 插件包格式 `glass-harness-plugin`（JSON）：`GET /api/plugins/export` 导出全部用户级技能 + 自定义命令；`POST /api/plugins/import` 导入（先整体校验名称 / 长度 / 数量，再写入，同名覆盖；非法包整体拒绝）
+- 插件包格式 `aster-plugin`（JSON）：`GET /api/plugins/export` 导出全部用户级技能 + 自定义命令；`POST /api/plugins/import` 导入（先整体校验名称 / 长度 / 数量，再写入，同名覆盖；非法包整体拒绝）
 - `GET /api/plugins`（目录 + 已安装计数）、`POST /api/plugins/catalog/:id/install` 一键安装；设置 → 扩展 → 插件（市场卡片、安装、导出 .json、导入文件）
 
 **五期：分发 + 商业化准备（A1–A6，A7 待拍板）**
 
-- **打包（A1）**：electron-builder 配置升级：macOS `dmg + zip` × `arm64 / x64`、hardenedRuntime + entitlements（`build/entitlements.mac.plist`）、Windows NSIS x64、`publish` generic 更新源、`package:mac[:arm64|x64]` / `package:win` / 根脚本 `pnpm package:mac` `pnpm package:win`。本机实际构建出 `Glass Harness-1.0.0-arm64.dmg / .zip` 与 x64 同名产物 + blockmap + `latest-mac.yml`，`app-update.yml` 已打进 `.app`（未签名 / 未公证：无证书，按 `docs/release.md` 配环境变量即可）
-- **自动更新（A2）**：`electron-updater` 6.8.11；主进程状态机（checking / available / downloading / downloaded / error）+ IPC + preload；设置 → 通用 → 「版本与更新」：检查更新、下载进度、重启并安装、更新说明；打包版启动 8s 后静默检查一次；`HARNESS_UPDATE_URL` 可覆盖 feed
+- **打包（A1）**：electron-builder 配置升级：macOS `dmg + zip` × `arm64 / x64`、hardenedRuntime + entitlements（`build/entitlements.mac.plist`）、Windows NSIS x64、`publish` generic 更新源、`package:mac[:arm64|x64]` / `package:win` / 根脚本 `pnpm package:mac` `pnpm package:win`。本机实际构建出 `Aster-1.0.0-arm64.dmg / .zip` 与 x64 同名产物 + blockmap + `latest-mac.yml`，`app-update.yml` 已打进 `.app`（未签名 / 未公证：无证书，按 `docs/release.md` 配环境变量即可）
+- **自动更新（A2）**：`electron-updater` 6.8.11；主进程状态机（checking / available / downloading / downloaded / error）+ IPC + preload；设置 → 通用 → 「版本与更新」：检查更新、下载进度、重启并安装、更新说明；打包版启动 8s 后静默检查一次；`ASTER_UPDATE_URL` 可覆盖 feed
 - **Onboarding 2.0 + 模板（A3）**：`lib/templates.ts` 8 个双语示例任务（写作 / 编程 / 分析 / 自动化）；对话欢迎页分类筛选 + 模板卡片；引导完成页新增「从一个示例任务开始」（点击后关闭引导并预填输入框）；引导文案接入 i18n
 - **主题 + i18n（A4）**：`lib/theme.ts`（system / dark / light，localStorage + 跟随系统变化），`html[data-theme='light']` 变量覆盖 + 语义色变量（`--inset / --hover-bg / --danger-text / --success-text / --overlay-bg` 等）替换硬编码色；`lib/i18n.tsx`（zh / en 词典 + Provider + `pickText`），覆盖侧栏 / 对话首页 / 设置页签与通用面板 / 引导 / 斜杠命令描述 / 评测页头；设置 → 通用可切换
 - **诊断与反馈（A5）**：主进程本地诊断快照（版本 / 启动耗时 / 内存 / 运行时长 / 日志目录）、`telemetry.json` opt-in 开关（只写本机 `diagnostics/events.jsonl`，不上传）、复制诊断信息、打开日志目录、反馈入口（`openExternal`）；设置 → 通用显示启动耗时
@@ -990,7 +990,7 @@ harness 和"聊天壳"的区别之一：**能记住你、能用你的资料、�
 **限制 / 待后续**
 
 - Computer Use 当前仅支持 macOS；Windows / Linux 平台检测会返回明确不支持提示，后续按路线扩展。
-- 开发模式由网关子进程执行系统命令，需给对应宿主（终端 / Electron / 打包后的 Glass Harness）授予 macOS「辅助功能」和「屏幕录制」权限；未授权时工具返回可执行的中文提示，不会伪造成功。
+- 开发模式由网关子进程执行系统命令，需给对应宿主（终端 / Electron / 打包后的 Aster）授予 macOS「辅助功能」和「屏幕录制」权限；未授权时工具返回可执行的中文提示，不会伪造成功。
 - 真实 GUI 点击、拖拽、输入和按键未在自动化中向用户桌面发送；已在权限策略、坐标映射、按键映射、事件对象创建和截图视觉链路上验证，实际使用仍受当前模型工具调用质量与“每步询问 / 自动”权限模式约束。
 
 ---

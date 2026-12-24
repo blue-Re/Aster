@@ -1,5 +1,5 @@
-import type { HarnessDb } from '@agent-harness/db';
-import { HARNESS_VERSION } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import { ASTER_VERSION } from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { getComputerStatus } from '../../runtime/tools/computer-tools.js';
 import { listTools } from '../../runtime/tools/index.js';
@@ -148,7 +148,7 @@ export async function getDiagnosticsOverview(db: HarnessDb, options: { days?: nu
   return {
     generatedAt: new Date().toISOString(),
     runtime: {
-      version: HARNESS_VERSION,
+      version: ASTER_VERSION,
       platform: process.platform,
       arch: process.arch,
       node: process.version,

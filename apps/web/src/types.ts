@@ -8,7 +8,7 @@ import type {
   StoredAttachment,
   StreamEvent,
   UsageInfo,
-} from '@agent-harness/contracts';
+} from '@aster/contracts';
 
 export type {
   ContextPlan,
@@ -380,7 +380,7 @@ export type SkillInfo = {
   name: string;
   description: string;
   scope: 'user' | 'project';
-  source: 'agent-harness' | 'claude';
+  source: 'aster' | 'claude';
   dir: string;
   path: string;
   enabled: boolean;

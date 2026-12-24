@@ -14,7 +14,7 @@ import { expandCommandTemplate, splitCommandArgs } from '../services/commands/se
 
 const dataDir = mkdtempSync(join(tmpdir(), 'harness-p4-'));
 const wsRoot = mkdtempSync(join(tmpdir(), 'harness-p4-ws-'));
-process.env.HARNESS_DATA_DIR = dataDir;
+process.env.ASTER_DATA_DIR = dataDir;
 process.env.GATEWAY_PORT = '0';
 process.env.MEMORY_EXTRACTION = 'off';
 process.env.LOG_LEVEL = 'error';
@@ -564,6 +564,12 @@ test('MCP HTTP（Streamable HTTP）：服务端工具进入模型工具列表并
 
 test('Skills：扫描 SKILL.md、启停开关、按需 load_skill 加载', async () => {
   mkdirSync(join(dataDir, 'skills', 'code-review'), { recursive: true });
+  mkdirSync(join(wsRoot, '.aster', 'skills', 'project-review'), { recursive: true });
+  writeFileSync(
+    join(wsRoot, '.aster', 'skills', 'project-review', 'SKILL.md'),
+    ['---', 'name: project-review', 'description: 项目级审查技能', '---', '', '# 项目级审查', ''].join('\n'),
+    'utf8',
+  );
   writeFileSync(
     join(dataDir, 'skills', 'code-review', 'SKILL.md'),
     [
@@ -587,6 +593,9 @@ test('Skills：扫描 SKILL.md、启停开关、按需 load_skill 加载', async
   assert.match(skill.description, /代码审查/);
   assert.equal(skill.enabled, true);
   assert.equal(skill.body, undefined, '列表接口不返回技能正文');
+  const projectSkill = list.body.items.find((item: any) => item.id === 'project:project-review');
+  assert.ok(projectSkill, '应扫描到 .aster 项目级技能');
+  assert.equal(projectSkill.source, 'aster');
 
   // API 新建技能 → 停用 → 启用 → 删除
   const created = await api('/api/skills', {
@@ -638,7 +647,7 @@ test('自定义命令：扫描 / 保存 / 删除，模板参数展开', async ()
     '修复 登录页 与 按钮：\"登录页\" 按钮',
   );
 
-  const cmdDir = join(wsRoot, '.agent-harness', 'commands');
+  const cmdDir = join(wsRoot, '.aster', 'commands');
   mkdirSync(cmdDir, { recursive: true });
   writeFileSync(
     join(cmdDir, 'fix.md'),
@@ -682,13 +691,16 @@ test('自定义命令：扫描 / 保存 / 删除，模板参数展开', async ()
 test('规则：用户级 + 项目级 AGENTS.md 自动注入，可整体开关', async () => {
   writeFileSync(join(dataDir, 'AGENTS.md'), '用户规则：所有回答必须用中文。\n', 'utf8');
   writeFileSync(join(wsRoot, 'AGENTS.md'), '项目规则：结论必须给出文件依据。\n', 'utf8');
+  mkdirSync(join(wsRoot, '.aster', 'rules'), { recursive: true });
+  writeFileSync(join(wsRoot, '.aster', 'rules', 'project-extra.md'), '项目补充规则：先列假设再给结论。\n', 'utf8');
 
   const rules = await api(`/api/rules?workspaceId=${workspaceId}`);
   assert.equal(rules.status, 200);
   assert.equal(rules.body.enabled, true);
-  assert.equal(rules.body.items.length, 2);
+  assert.equal(rules.body.items.length, 3);
   assert.ok(rules.body.items.some((item: any) => item.scope === 'user' && item.content.includes('用户规则')));
   assert.ok(rules.body.items.some((item: any) => item.scope === 'project' && item.content.includes('项目规则')));
+  assert.ok(rules.body.items.some((item: any) => item.scope === 'project' && item.content.includes('项目补充规则')));
 
   // 运行时注入到系统提示
   const conversationId = await newConversation({ workspaceId });
@@ -1062,13 +1074,13 @@ test('插件：内置精选目录安装、导出用户插件包、导入插件�
   const exported = await api('/api/plugins/export');
   assert.equal(exported.status, 200);
   const bundle = typeof exported.body === 'string' ? JSON.parse(exported.body) : exported.body;
-  assert.equal(bundle.format, 'glass-harness-plugin');
+  assert.equal(bundle.format, 'aster-plugin');
   assert.ok(bundle.skills.some((item: any) => item.name === 'code-review' && item.content.includes('代码审查技能')));
   assert.ok(bundle.commands.some((item: any) => item.name === 'review'));
 
   // 导入插件包：写入用户级技能与命令
   const importedBundle = {
-    format: 'glass-harness-plugin',
+    format: 'aster-plugin',
     formatVersion: 1,
     name: '社区插件示例',
     skills: [
@@ -1099,6 +1111,21 @@ test('插件：内置精选目录安装、导出用户插件包、导入插件�
   const commandsAfter = await api('/api/commands');
   assert.ok(commandsAfter.body.items.some((item: any) => item.name === 'ship' && item.scope === 'user'));
 
+  // 兼容旧版 glass-harness-plugin 格式导入
+  const legacyImported = await api('/api/plugins/import', {
+    method: 'POST',
+    body: JSON.stringify({
+      bundle: {
+        format: 'glass-harness-plugin',
+        formatVersion: 1,
+        name: '旧版插件包',
+        skills: [{ name: 'legacy-skill', description: '旧格式', content: '# 旧格式\n仍可导入。' }],
+      },
+    }),
+  });
+  assert.equal(legacyImported.status, 200, JSON.stringify(legacyImported.body));
+  assert.deepEqual(legacyImported.body.installed.skills, ['legacy-skill']);
+
   // 非法插件包整体拒绝，不写入任何文件
   const badFormat = await api('/api/plugins/import', {
     method: 'POST',
@@ -1109,7 +1136,7 @@ test('插件：内置精选目录安装、导出用户插件包、导入插件�
     method: 'POST',
     body: JSON.stringify({
       bundle: {
-        format: 'glass-harness-plugin',
+        format: 'aster-plugin',
         formatVersion: 1,
         skills: [{ name: '../evil', content: 'x' }],
       },

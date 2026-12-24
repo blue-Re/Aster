@@ -1,5 +1,5 @@
-import type { HarnessDb } from '@agent-harness/db';
-import type { UsageInfo } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import type { UsageInfo } from '@aster/contracts';
 import type { AgentRow } from '../../repositories/agents.js';
 import type { ModelRow } from '../../repositories/models.js';
 import { RunRepository } from '../../repositories/runs.js';

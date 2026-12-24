@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { HarnessDb } from '@agent-harness/db';
+import type { HarnessDb } from '@aster/db';
 
 export type EvalAssertion = {
   type: 'contains' | 'not_contains' | 'regex' | 'tool_used' | 'tool_not_used';

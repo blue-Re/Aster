@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node
 import path, { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { config } from '../../config/index.js';
-import { createWorkspaceSchema } from '@agent-harness/contracts';
+import { createWorkspaceSchema } from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { WorkspaceRepository } from '../../repositories/workspaces.js';
 import {

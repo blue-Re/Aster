@@ -29,7 +29,7 @@ export function createServer() {
   app.use(bodyParser({ jsonLimit: '32mb' }));
   app.use(async (ctx, next) => {
     if (ctx.path === '/') {
-      ctx.body = { service: 'agent-harness-gateway', docs: '/api/health' };
+      ctx.body = { service: 'aster-gateway', docs: '/api/health' };
       return;
     }
     await next();

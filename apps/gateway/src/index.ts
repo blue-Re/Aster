@@ -11,15 +11,15 @@ initSecrets();
 initSecretsBridge();
 getDb();
 
-// 四期：定时任务调度器（HARNESS_SCHEDULER=off 可关闭）
-if ((process.env.HARNESS_SCHEDULER ?? '').toLowerCase() !== 'off') {
+// 四期：定时任务调度器（ASTER_SCHEDULER=off 可关闭，兼容旧 HARNESS_SCHEDULER）
+if ((process.env.ASTER_SCHEDULER ?? process.env.HARNESS_SCHEDULER ?? '').toLowerCase() !== 'off') {
   startAutomationScheduler();
 }
 
 const server = createServer().listen(config.gatewayPort, '127.0.0.1', () => {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.gatewayPort;
-  logger.info({ port, database: config.databaseFile }, 'Agent Harness Gateway listening');
+  logger.info({ port, database: config.databaseFile }, 'Aster Gateway listening');
 });
 
 let shuttingDown = false;

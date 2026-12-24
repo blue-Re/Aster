@@ -1,5 +1,5 @@
-import type { HarnessDb } from '@agent-harness/db';
-import type { CreateMemoryInput, MemoryEventItem, MemoryKind, UpdateMemoryInput } from '@agent-harness/contracts';
+import type { HarnessDb } from '@aster/db';
+import type { CreateMemoryInput, MemoryEventItem, MemoryKind, UpdateMemoryInput } from '@aster/contracts';
 import { MemoryRepository, type MemoryRow } from '../../repositories/memories.js';
 import { bm25Rank } from '../../retrieval/bm25.js';
 import { jaccardSimilarity, tokenSet } from '../../retrieval/tokenize.js';

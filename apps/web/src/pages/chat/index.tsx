@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, assetUrl, rerunMessage, streamMessage, type DownloadProgress } from '../../api';
+import { BrandMark } from '../../components/brand-mark';
 import { Icon } from '../../components/icons';
 import { Markdown } from '../../components/markdown';
 import { ModelPicker } from '../../components/model-picker';
@@ -3274,9 +3275,7 @@ export function ChatPage() {
             <div className="chat-loading">{t('chat.loading')}</div>
           ) : models.length === 0 ? (
             <div className="chat-welcome">
-              <div className="welcome-mark">
-                <Icon name="spark" size={22} />
-              </div>
+              <BrandMark size={48} className="welcome-mark" />
               <h1 className="welcome-title">{t('chat.noModelTitle')}</h1>
               <p className="welcome-sub">{t('chat.noModelSub')}</p>
               <Link className="btn btn-primary" to="/settings?tab=models">
@@ -3287,9 +3286,7 @@ export function ChatPage() {
             <div className="chat-loading">{t('chat.loadingConversation')}</div>
           ) : showWelcome ? (
             <div className="chat-welcome">
-              <div className="welcome-mark">
-                <Icon name="spark" size={22} />
-              </div>
+              <BrandMark size={48} className="welcome-mark" />
               <h1 className="welcome-title">{t('chat.welcomeTitle')}</h1>
               <p className="welcome-sub">{t('chat.welcomeSub')}</p>
               <div className="template-filter" role="tablist" aria-label={t('chat.templates')}>

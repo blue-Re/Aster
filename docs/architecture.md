@@ -16,7 +16,7 @@ Electron（打包运行时）
               │     └── Diagnostics       能力体检 / 运行成功率 / P50-P95 / 错误分类
               ├── Provider 层（Node fetch + SSE 解析、重试、空闲超时、取消、错误分类）
               │     └── OpenAI-compatible → Ollama / LM Studio / llama.cpp / vLLM / 远端
-              └── @agent-harness/db（node:sqlite，WAL，进程内版本化迁移）
+              └── @aster/db（node:sqlite，WAL，进程内版本化迁移）
 ```
 
 v0.1 的 Python model-service 已合并进 Node：对话链路上的流式、重试、取消在 Node 里实现得更直接，部署也少一个 Python 运行时依赖。未来如果出现本地推理需求（embedding / rerank / transformers），可以把它作为**可选的推理旁路**重新引入，而不是放在对话主链路上——embedding 也可以直接走 Ollama / OpenAI-compatible 的 HTTP API。
@@ -119,7 +119,7 @@ Web 端使用 React.lazy 按页面拆分 Chat / Library / Settings / Evals，Vit
 ## 桌面端（Electron）
 
 - 开发模式（`ELECTRON_RENDERER_URL`）：直接加载 vite dev server，gateway 由 `pnpm dev` 的 concurrently 提供
-- 运行/打包模式：主进程找空闲端口 → `utilityProcess.fork(gateway/dist/bundle.mjs)`（esbuild 单文件 bundle，env 传 `GATEWAY_PORT` 与 `HARNESS_DATA_DIR=userData`）→ 轮询 `/api/health` → 加载 `web/dist/index.html`；API 地址经 `additionalArguments` 由 preload 注入 `window.desktopRuntime.apiBaseUrl`
+- 运行/打包模式：主进程找空闲端口 → `utilityProcess.fork(gateway/dist/bundle.mjs)`（esbuild 单文件 bundle，env 传 `GATEWAY_PORT` 与 `ASTER_DATA_DIR=userData`）→ 轮询 `/api/health` → 加载 `web/dist/index.html`；API 地址经 `additionalArguments` 由 preload 注入 `window.desktopRuntime.apiBaseUrl`
 - 启动失败弹错误框并附日志路径（`userData/logs/gateway.log`）；单实例锁；退出时终止 gateway
 
 ## 后续演进

@@ -1,5 +1,5 @@
 import type { Context } from 'koa';
-import { createAgentSchema, updateAgentSchema } from '@agent-harness/contracts';
+import { createAgentSchema, updateAgentSchema } from '@aster/contracts';
 import { getDb } from '../../db.js';
 import { AgentRepository } from '../../repositories/agents.js';
 import { ModelRepository } from '../../repositories/models.js';

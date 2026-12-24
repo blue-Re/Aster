@@ -19,7 +19,7 @@ function emit(level: LogLevel, fieldsOrMessage: unknown, message?: string): void
   const record: Record<string, unknown> = {
     time: new Date().toISOString(),
     level,
-    service: 'agent-harness-gateway',
+    service: 'aster-gateway',
   };
   if (typeof fieldsOrMessage === 'string' && message === undefined) {
     record.msg = fieldsOrMessage;

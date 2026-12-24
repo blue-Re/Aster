@@ -62,8 +62,8 @@
 
 ## 3. 已知限制（未做 / 后续）
 
-- **macOS `sandbox-exec` 已接入**（默认开启）：限制写入到工作区 / `/tmp` / TMPDIR / dataDir / 常见缓存目录（`~/.npm`、`~/.cache`、`~/Library/Caches` 等）、`/dev/null`、`/dev/tty`；读取与网络仍默认允许；`HARNESS_SANDBOX=off` 可关闭。Linux / Windows 暂无等价沙箱。
-- **联网工具**：`web_fetch` 只允许 http/https，默认拒绝 localhost / 私有网段 / link-local / IPv6 本地地址（防 SSRF；`HARNESS_ALLOW_LOCAL_FETCH=1` 可放开用于本地测试）；`web_search` 优先 Tavily / Brave（需 API Key），否则 DuckDuckGo HTML；不拦截 `run_command` 的网络访问。
+- **macOS `sandbox-exec` 已接入**（默认开启）：限制写入到工作区 / `/tmp` / TMPDIR / dataDir / 常见缓存目录（`~/.npm`、`~/.cache`、`~/Library/Caches` 等）、`/dev/null`、`/dev/tty`；读取与网络仍默认允许；`ASTER_SANDBOX=off` 可关闭。Linux / Windows 暂无等价沙箱。
+- **联网工具**：`web_fetch` 只允许 http/https，默认拒绝 localhost / 私有网段 / link-local / IPv6 本地地址（防 SSRF；`ASTER_ALLOW_LOCAL_FETCH=1` 可放开用于本地测试）；`web_search` 优先 Tavily / Brave（需 API Key），否则 DuckDuckGo HTML；不拦截 `run_command` 的网络访问。
 - **read_image**：只读工作区内 png/jpg/gif/webp（≤3MB），返回元信息；仅当模型声明 `vision` 时才把 dataURL 作为多模态输入附在当轮请求里（不落库、不持久化）。
 - **提示注入**：工作区文件可以被模型读取，文件里的恶意指令仍可能诱导模型调用工具——`ask` 模式下的写操作/命令都需要用户确认；`auto` 模式请只在可信工作区使用。
 - **read_image / 图片多模态**：未实现。

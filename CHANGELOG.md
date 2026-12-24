@@ -15,6 +15,7 @@
 
 ### 变更
 
+- **品牌与桌面图标**：项目名、包作用域与界面品牌统一为 **Aster**（`@aster/*`）；新增暖琥珀星芒标识、macOS `.icns`、Windows 多尺寸 `.ico`、网页 favicon / touch icon，并接入 Electron 主窗口、关于面板与 NSIS 安装器。旧 `.agent-harness` 项目配置、`HARNESS_*` 环境变量、旧数据文件及 `glass-harness-plugin` 插件包保留兼容读取。
 - **设置信息架构收敛**：顶层标签从「模型 / 助手 / 工具 / 扩展 / 自动化 / 通用 / 数据与备份」7 项收敛为「模型 / 助手 / 自动化 / 通用 / 高级」5 项；旧 `tools / extensions / data` 链接自动映射到「高级」对应分区。
 - **工具从函数清单改为能力组**：助手编辑页默认只展示基础信息、工作区与编码、联网检索、电脑操控、远程服务器、任务与扩展 6 个能力组；单个函数名只在“查看单个工具”或高级页“开发者详情”中展开，助手列表改为能力摘要。
 - **技术参数降噪**：模型协议 / 环境变量 / 上下文窗口 / 输出 / 温度折叠到高级设置；助手系统提示词 / 执行步数 / 记忆范围折叠；通用页诊断与支持折叠；数据页数据库路径 / Gateway / 运行计数折叠到“运行详情（开发者）”。
@@ -69,9 +70,9 @@
 
 ### 新增
 
-- **插件（四期 A10）**：内置精选插件目录（代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手，各含 SKILL.md + 自定义命令）；插件包 `glass-harness-plugin`（JSON）导出 / 导入（整体校验、同名覆盖、非法包拒绝）；设置 → 扩展 → 插件。
+- **插件（四期 A10）**：内置精选插件目录（代码审查工具箱 / 周报与复盘 / 会议纪要 / 发布说明助手，各含 SKILL.md + 自定义命令）；插件包 `aster-plugin`（JSON）导出 / 导入（整体校验、同名覆盖、非法包拒绝）；设置 → 扩展 → 插件。
 - **打包与分发**：electron-builder 配置 macOS `dmg + zip`（arm64 / x64，hardenedRuntime + entitlements）与 Windows NSIS x64；`pnpm package:mac` / `package:mac:arm64` / `package:mac:x64` / `package:win`；generic 更新源 publish 配置。
-- **自动更新**：`electron-updater` 接入（检查 / 下载进度 / 重启安装 / 更新说明 / 错误状态 / 启动后静默检查），设置 → 通用 → 「版本与更新」；`HARNESS_UPDATE_URL` 可覆盖更新源。
+- **自动更新**：`electron-updater` 接入（检查 / 下载进度 / 重启安装 / 更新说明 / 错误状态 / 启动后静默检查），设置 → 通用 → 「版本与更新」；`ASTER_UPDATE_URL` 可覆盖更新源。
 - **Onboarding 2.0 + 模板库**：8 个中英双语示例任务（写作 / 编程 / 分析 / 自动化）；对话欢迎页分类筛选 + 模板卡片；引导完成页可直接选模板开始（预填输入框）。
 - **主题**：深色 / 浅色 / 跟随系统（设置 → 通用），语义色变量化并补齐浅色主题覆盖。
 - **i18n（中 / 英）**：轻量词典 + Provider；覆盖侧栏导航、对话首页、模板库、设置页签与通用面板、引导、斜杠命令描述、评测页头；设置 → 通用切换语言。
@@ -83,7 +84,7 @@
 - `pnpm test` 50 / 50；`pnpm build`、web / gateway lint 通过。
 - `electron-builder --mac --arm64` 实际构建：arm64 / x64 的 dmg、zip、blockmap、`latest-mac.yml`；`.app` 内含 `app-update.yml`、`web/dist`、`gateway/bundle.mjs`。
 - 浏览器实测：浅色主题、英文界面、模板库、插件市场；主题 / 语言恢复默认。
-- 未验证：代码签名与公证（需 Apple 证书）、Windows 构建（需 Windows 构建机）、真实更新服务器升级回归；应用图标为默认 Electron 图标；i18n 尚未覆盖全部旧面板正文。
+- 未验证：代码签名与公证（需 Apple 证书）、Windows 真机安装与运行、真实更新服务器升级回归；当时应用图标为默认 Electron 图标（当前版本已补齐 Aster 图标）；i18n 尚未覆盖全部旧面板正文。
 - 版本 0.6.0 → 1.0.0。
 
 ## v0.6.0 — 2026-12-23（四期：扩展生态 + 可验证）
@@ -91,9 +92,9 @@
 ### 新增
 
 - **MCP 客户端**：stdio（子进程 + 按行 JSON-RPC）与 Streamable HTTP（会话 id、JSON / SSE 响应）双传输；`mcp_servers` 配置管理（增删改、启用 / 停用、状态、错误、连接测试、刷新工具 / 资源缓存）、资源列表与读取；启用服务端的工具自动以 `mcp__<server>__<tool>` 暴露给模型，并复用权限策略（只读拒绝 / 每步询问审批 / 自动放行）。设置 → 扩展 → MCP 服务。
-- **Skills**：扫描用户级 `<dataDir>/skills` 与项目级 `<workspace>/.agent-harness/skills`、`<workspace>/.claude/skills` 下的 `SKILL.md`（frontmatter name / description）；启停开关、用户级技能新建 / 删除；系统提示注入启用技能目录，新增内置工具 `load_skill` 按需加载正文。
-- **斜杠命令**：内置 `/new` `/compact` `/plan` `/model` `/agent` `/clear`；自定义命令（`<dataDir>/commands/*.md`、`<workspace>/.agent-harness/commands/*.md`，`$ARGUMENTS` / `$1…$9` 占位符）；输入 `/` 弹出命令面板，键盘上下选择 / Tab 补全；`PATCH /api/conversations/:id` 支持 `agentId`，`POST /api/conversations/:id/clear` 清空历史。
-- **规则**：用户级（`<dataDir>/AGENTS.md`、`<dataDir>/rules/*.md`）与项目级（`<workspace>/AGENTS.md`、`<workspace>/.agent-harness/rules/*.md`）自动注入系统提示 `<rules>` 区块，可整体开关；扩展页可编辑用户规则。
+- **Skills**：扫描用户级 `<dataDir>/skills` 与项目级 `<workspace>/.aster/skills`、`<workspace>/.claude/skills` 下的 `SKILL.md`（frontmatter name / description）；启停开关、用户级技能新建 / 删除；系统提示注入启用技能目录，新增内置工具 `load_skill` 按需加载正文。
+- **斜杠命令**：内置 `/new` `/compact` `/plan` `/model` `/agent` `/clear`；自定义命令（`<dataDir>/commands/*.md`、`<workspace>/.aster/commands/*.md`，`$ARGUMENTS` / `$1…$9` 占位符）；输入 `/` 弹出命令面板，键盘上下选择 / Tab 补全；`PATCH /api/conversations/:id` 支持 `agentId`，`POST /api/conversations/:id/clear` 清空历史。
+- **规则**：用户级（`<dataDir>/AGENTS.md`、`<dataDir>/rules/*.md`）与项目级（`<workspace>/AGENTS.md`、`<workspace>/.aster/rules/*.md`）自动注入系统提示 `<rules>` 区块，可整体开关；扩展页可编辑用户规则。
 - **子 agent**：`run_subagent` 工具（1–4 个子任务并行、独立上下文、只读工具白名单、禁止递归）；子 run 独立入库（`runs.parent_run_id`、`conversation_id = NULL`），`subagent` SSE 事件 + 时间线 + 子 agent 结果卡片。
 - **自动化**：`automations` / `automation_runs` 表；手动触发 / 固定间隔 / 每天 HH:MM；网关调度器每 30 秒检查到期任务，后台新建独立会话执行并保留记录；权限仅只读 / 自动；设置 → 自动化面板（增删改、启停、立即运行、运行记录）。
 - **评测与回放**：`eval_suites` / `eval_cases` / `eval_runs` 表；断言 contains / not_contains / regex / tool_used / tool_not_used；评测页（侧栏「评测」）管理套件 / 用例、运行并查看逐用例结果、导出 Markdown / JSON 报告；`POST /api/runs/:id/replay` 回放历史 run 并对比输出 / 工具调用（运行详情「回放」按钮）；评测 CLI `pnpm eval -- --suite <套件>`。
@@ -167,7 +168,7 @@
 - 数据库迁移 v4（workspace / file_changes / approvals / approval_rules）与 v5（默认助手补全新工具）。
 - 工具调用从并行改为按顺序逐个审批执行（审批与结果更可预测）。
 - 删除会话时清理 file_changes / approvals / runs / messages。
-- 版本号 0.3.0 → 0.4.0；`HARNESS_VERSION = 0.4.0`。
+- 版本号 0.3.0 → 0.4.0；`ASTER_VERSION = 0.4.0`。
 
 ### 验证
 
@@ -197,7 +198,7 @@
 - 视觉系统 v1：中性深色 + 单一强调色；字号阶梯 12 / 13 / 15 / 20 / 26；去掉毛玻璃 / 光斑 / 渐变按钮 / 装饰 badge。
 - 旧地址 `/overview`、`/models`、`/agents`、`/knowledge`、`/memory` 重定向到新位置。
 - 数据库迁移 v2（`conversations.model_id`、`conversations.pinned`）、v3（`models.capabilities`）。
-- 版本号 0.2.0 → 0.3.0；`HARNESS_VERSION = 0.3.0`。
+- 版本号 0.2.0 → 0.3.0；`ASTER_VERSION = 0.3.0`。
 
 ### 验证
 

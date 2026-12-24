@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { parseFrontmatter } from '../skills/frontmatter.js';
+import { projectConfigDir } from '../../runtime/project-config.js';
 
 export type CommandScope = 'user' | 'project';
 
@@ -20,7 +21,10 @@ function commandRoots(dataDir: string, workspaceRoot?: string | null): Array<{ s
   const roots: Array<{ scope: CommandScope; dir: string }> = [
     { scope: 'user', dir: join(dataDir, 'commands') },
   ];
-  if (workspaceRoot) roots.push({ scope: 'project', dir: join(workspaceRoot, '.agent-harness', 'commands') });
+  if (workspaceRoot) {
+    const projectCommands = projectConfigDir(workspaceRoot, 'commands');
+    if (projectCommands) roots.push({ scope: 'project', dir: projectCommands });
+  }
   return roots;
 }
 
