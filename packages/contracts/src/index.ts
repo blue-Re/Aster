@@ -10,8 +10,17 @@ export type ProviderType = z.infer<typeof providerTypeSchema>;
 export const permissionModeSchema = z.enum(['readonly', 'ask', 'auto']);
 export type PermissionMode = z.infer<typeof permissionModeSchema>;
 
-/** 对话级推理强度：auto 跟随模型默认，其他值透传给 OpenAI-compatible reasoning_effort */
-export const reasoningEffortSchema = z.enum(['auto', 'none', 'low', 'medium', 'high']);
+/**
+ * 模型支持的单个推理档位。
+ * - none：关闭推理
+ * - on：仅支持开关的模型（例如 Ollama thinking.values = [false, true]）
+ * - low / medium / high：模型声明的分级推理强度
+ */
+export const reasoningLevelSchema = z.enum(['none', 'on', 'low', 'medium', 'high']);
+export type ReasoningLevel = z.infer<typeof reasoningLevelSchema>;
+
+/** 对话级推理强度：auto 跟随模型默认，其他值按模型声明的档位透传 */
+export const reasoningEffortSchema = z.enum(['auto', 'none', 'on', 'low', 'medium', 'high']);
 export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
 
 export const approvalDecisionSchema = z.enum(['allow', 'allow_session', 'allow_workspace', 'allow_global', 'deny']);
@@ -58,6 +67,8 @@ export const createModelSchema = z.object({
   temperature: z.number().min(0).max(2).optional().default(0.3),
   /** 模型能力标签：工具调用 / 视觉 / 推理 */
   capabilities: z.array(modelCapabilitySchema).max(8).optional().default(['tools']),
+  /** 模型实际支持的推理档位；未提供时按能力标签推导默认值 */
+  reasoningEfforts: z.array(reasoningLevelSchema).max(5).optional(),
 });
 export type CreateModelInput = z.infer<typeof createModelSchema>;
 
@@ -73,6 +84,7 @@ export const updateModelSchema = z.object({
   temperature: z.number().min(0).max(2).optional(),
   enabled: z.boolean().optional(),
   capabilities: z.array(modelCapabilitySchema).max(8).optional(),
+  reasoningEfforts: z.array(reasoningLevelSchema).max(5).optional(),
 });
 export type UpdateModelInput = z.infer<typeof updateModelSchema>;
 
@@ -513,6 +525,8 @@ export type FileChangeSummary = {
   added: number;
   removed: number;
   diff: string;
+  resolution?: 'pending' | 'accepted' | 'rolled_back';
+  resolvedAt?: string | null;
 };
 
 export type TodoItem = { content: string; status: 'pending' | 'in_progress' | 'done' };
@@ -528,12 +542,14 @@ export type MemoryEventItem = {
 
 export type StreamEvent =
   | { type: 'run_started'; runId: string; conversationId: string; userMessageId: string }
+  | { type: 'context_compacting' }
   | {
       type: 'context';
       plan: ContextPlan;
       compaction?: { summarized: boolean; upToSeq: number; messageCount: number };
       knowledgeSources?: KnowledgeSource[];
     }
+  | { type: 'reasoning_delta'; text: string }
   | { type: 'message_delta'; text: string }
   | { type: 'tool_call'; callId: string; name: string; arguments: unknown }
   | { type: 'tool_output'; callId: string; stream: 'stdout' | 'stderr'; text: string }

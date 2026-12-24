@@ -1,5 +1,46 @@
 import type { TranslationKey } from './i18n';
-import type { Model } from '../types';
+import type { Model, ModelCapability, ReasoningLevel } from '../types';
+
+export const REASONING_LEVEL_ORDER: ReasoningLevel[] = ['none', 'on', 'low', 'medium', 'high'];
+export const DEFAULT_REASONING_LEVELS: ReasoningLevel[] = ['none', 'low', 'medium', 'high'];
+const CAPABILITY_ORDER: ModelCapability[] = ['tools', 'vision', 'reasoning', 'embedding'];
+
+/** 兼容 Ollama 原始能力名，也接受应用内标准能力名。 */
+export function normalizeModelCapabilities(
+  raw: string[] | undefined,
+  fallback: ModelCapability[] = ['tools'],
+): ModelCapability[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  if (raw.length === 0) return [];
+  const set = new Set<ModelCapability>();
+  for (const item of raw) {
+    const value = item.trim().toLowerCase();
+    if (value === 'thinking') set.add('reasoning');
+    else if (value === 'tools' || value === 'vision' || value === 'reasoning' || value === 'embedding') {
+      set.add(value);
+    }
+  }
+  return CAPABILITY_ORDER.filter((capability) => set.has(capability));
+}
+
+export function normalizeReasoningLevels(raw: string[] | undefined): ReasoningLevel[] {
+  if (!Array.isArray(raw)) return [];
+  const set = new Set(
+    raw.filter((item): item is ReasoningLevel =>
+      (REASONING_LEVEL_ORDER as string[]).includes(item),
+    ),
+  );
+  return REASONING_LEVEL_ORDER.filter((level) => set.has(level));
+}
+
+/** 对话栏可用的推理档位；显式空数组表示模型没有可调档位。 */
+export function reasoningLevelsForModel(
+  model: Pick<Model, 'capabilities' | 'reasoningEfforts'> | null | undefined,
+): ReasoningLevel[] {
+  if (!model?.capabilities?.includes('reasoning')) return [];
+  if (Array.isArray(model.reasoningEfforts)) return normalizeReasoningLevels(model.reasoningEfforts);
+  return [...DEFAULT_REASONING_LEVELS];
+}
 
 /** 与 Gateway 的云端判定保持一致：mock / 本机 / 局域网 / 私有网段都视为本地。 */
 export function isLocalModel(model: Pick<Model, 'provider' | 'baseUrl'>): boolean {

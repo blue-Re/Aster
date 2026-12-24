@@ -5,7 +5,7 @@ import {
   parseComposerReferences,
   referenceKindForToken,
 } from '../src/lib/composer';
-import { groupKnowledgeSources } from '../src/lib/citations';
+import { citedKnowledgeSources, groupKnowledgeSources } from '../src/lib/citations';
 
 test('composer references: 拆分旧草稿中的知识库/会话/记忆/文件引用', () => {
   const parsed = parseComposerReferences(
@@ -42,4 +42,13 @@ test('citations: 按文档聚合多个 chunk 并保留编号顺序', () => {
   assert.deepEqual(groups[0].indices, [1, 3]);
   assert.equal(groups[0].sources.length, 2);
   assert.equal(groups[1].title, '故障排查');
+});
+
+test('citations: 只展示回答中实际引用的来源编号', () => {
+  const sources = [
+    { index: 1, chunkId: 'c1', documentId: 'd1', title: '备份手册', snippet: 's1', score: 0.9 },
+    { index: 2, chunkId: 'c2', documentId: 'd2', title: '闲聊记录', snippet: 's2', score: 0.8 },
+  ];
+  assert.deepEqual(citedKnowledgeSources(sources, ['请看备份说明 [1]。']).map((item) => item.index), [1]);
+  assert.deepEqual(citedKnowledgeSources(sources, ['这是普通回答，没有引用。']), []);
 });

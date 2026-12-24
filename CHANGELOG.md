@@ -4,6 +4,11 @@
 
 ### 新增
 
+- **本地模型推理能力适配**：Ollama 模型发现会读取 `/api/show` 的 `thinking.values`，把 `thinking → reasoning`、`vision → vision` 自动写入能力标签，并持久化每个模型实际支持的推理档位（`none / on / low / medium / high`）；布尔模型只展示自动 / 关闭 / 开启，分级模型只展示声明的档位。对话栏按模型档位过滤选项，运行时不再向未声明档位的模型发送 `reasoning_effort`。OpenAI-compatible 的 `reasoning` / `reasoning_content`（含流式 `delta.reasoning`）会实时进入对话与运行轨迹、可折叠查看并随 trace 导出。
+- **对话过程展示与上下文压缩反馈**：推理状态改为“正在深度思考… / 已完成深度思考”，不再显示字符数；多轮 `ask_user_question` 未完成时只展开当前待回答项，历史问答收进“已回答 N 个问题”折叠条，工具调用组默认收起。手动或自动压缩上下文时在对话流中显示压缩中 / 已完成 / 摘要失败提示，并可展开查看摘要；聊天滚动区增加内容高度监听与“回到底部”按钮，修复长对话无法滚到最新内容的问题。
+- **文件变更确认闭环**：文件改动卡片的“接受 / 回滚”操作改为持久化处理状态；接受或回滚成功后卡片立即消失，刷新或重新进入对话也不会再出现，重复操作期间按钮显示处理中并禁用。
+- **知识引用相关性**：知识检索去掉“可以 / 怎么 / 你可”等高频停用词并按有效词覆盖率过滤弱相关结果，同时为 Embedding 混合检索设置语义阈值；对话页只展示回答中实际出现 `[n]` 引用编号的来源，避免正文未引用或与问题无关的文档出现在“引用来源”中。
+- **桌面品牌与开发图标**：macOS 开发模式通过 `app.dock.setIcon` 使用 Aster 图标，不再显示 Electron 默认图标；确认 `productName / appId / CFBundleName / Aster.app / Aster.exe / NSIS / DMG / ZIP / latest*.yml` 均为 Aster，并清理 release 目录中旧名称的构建产物。旧数据目录仅作为升级兼容读取保留。
 - **对话通用附件与剪贴板粘贴**：输入框 `@` 菜单、回形针按钮、拖拽和粘贴均可添加任意文件（图片、文档、代码、压缩包等）；桌面端通过主进程读取 Finder / Explorer 复制的文件 URL，解决只复制到文件名或图片预览的问题。附件支持 8 个/条、单文件 20MB、总计 40MB，服务端落盘并按类型提取文本或作为视觉输入，历史消息可下载，后续追问会继续带入最近附件上下文。
 - **SSH 远程执行**：新增内置 `ssh_exec` 工具，复用系统 OpenSSH / `~/.ssh/config` / 私钥 / ssh-agent，非交互执行远端命令；支持端口、cwd 转义、连接/总超时、取消、stdout/stderr 截断与 spill、可读错误（认证 / DNS / 端口 / 主机密钥 / 超时）和只读 / 逐次确认 / 自动权限策略。
 - **Windows Computer Use 适配层**：`computer` 在 macOS 之外增加 Windows PowerShell + Win32 / System.Drawing 实现，覆盖 state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key；普通桌面无需辅助功能授权，锁屏与 UAC 提权窗口明确受限。**当前为代码完成，真机验收留待 Windows 设备。**

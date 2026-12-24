@@ -30,7 +30,7 @@ import {
   isVisionImageAttachment,
   readFileAsDataUrl,
 } from '../../lib/attachments';
-import { groupKnowledgeSources } from '../../lib/citations';
+import { citedKnowledgeSources, groupKnowledgeSources } from '../../lib/citations';
 import {
   BUILTIN_COMMANDS,
   expandCommandTemplate,
@@ -45,7 +45,7 @@ import {
   type ComposerReferenceKind,
 } from '../../lib/composer';
 import { joinList, localeFor, useI18n, type Lang, type TranslationKey } from '../../lib/i18n';
-import { modelLocationLabel } from '../../lib/models';
+import { modelLocationLabel, reasoningLevelsForModel } from '../../lib/models';
 import { TASK_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from '../../lib/templates';
 import { formatTokenUnit, formatTokenWithUnit } from '../../lib/tokens';
 import { useAppData } from '../../state/app';
@@ -60,6 +60,7 @@ import type {
   MemoryEventItem,
   Message,
   ReasoningEffort,
+  ReasoningLevel,
   Run,
   RunStep,
   StoredAttachment,
@@ -128,6 +129,8 @@ type LiveTurn = {
   input: string;
   attachments?: DisplayAttachment[];
   runId?: string;
+  reasoning: string;
+  reasoningActive: boolean;
   text: string;
   tools: LiveToolCall[];
   subagents: LiveSubagent[];
@@ -139,6 +142,7 @@ type LiveTurn = {
   usage?: { promptTokens?: number; completionTokens?: number };
   memoryItems?: MemoryEventItem[];
   knowledgeSources?: KnowledgeSource[];
+  compactionWorking?: boolean;
   error?: string;
   status: 'streaming' | 'succeeded' | 'cancelled' | 'failed';
 };
@@ -216,6 +220,7 @@ const CONTEXT_PRESETS: ContextPreset[] = [
 const REASONING_OPTIONS: Array<{ value: ReasoningEffort; labelKey: TranslationKey; hintKey: TranslationKey }> = [
   { value: 'auto', labelKey: 'chat.reasoning.auto.label', hintKey: 'chat.reasoning.auto.hint' },
   { value: 'none', labelKey: 'chat.reasoning.none.label', hintKey: 'chat.reasoning.none.hint' },
+  { value: 'on', labelKey: 'chat.reasoning.on.label', hintKey: 'chat.reasoning.on.hint' },
   { value: 'low', labelKey: 'chat.reasoning.low.label', hintKey: 'chat.reasoning.low.hint' },
   { value: 'medium', labelKey: 'chat.reasoning.medium.label', hintKey: 'chat.reasoning.medium.hint' },
   { value: 'high', labelKey: 'chat.reasoning.high.label', hintKey: 'chat.reasoning.high.hint' },
@@ -224,6 +229,7 @@ const REASONING_OPTIONS: Array<{ value: ReasoningEffort; labelKey: TranslationKe
 const REASONING_LABEL_KEYS: Record<ReasoningEffort, TranslationKey> = {
   auto: 'chat.reasoning.short.auto',
   none: 'chat.reasoning.short.none',
+  on: 'chat.reasoning.short.on',
   low: 'chat.reasoning.short.low',
   medium: 'chat.reasoning.short.medium',
   high: 'chat.reasoning.short.high',
@@ -339,13 +345,23 @@ function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn
         ...current,
         plan: streamEvent.plan,
         compaction: streamEvent.compaction,
+        compactionWorking: false,
         knowledgeSources: streamEvent.knowledgeSources,
       };
+    case 'context_compacting':
+      return { ...current, compactionWorking: true };
+    case 'reasoning_delta':
+      return {
+        ...current,
+        reasoning: current.reasoning + streamEvent.text,
+        reasoningActive: true,
+      };
     case 'message_delta':
-      return { ...current, text: current.text + streamEvent.text };
+      return { ...current, reasoningActive: false, text: current.text + streamEvent.text };
     case 'tool_call':
       return {
         ...current,
+        reasoningActive: false,
         tools: [
           ...current.tools,
           { callId: streamEvent.callId, name: streamEvent.name, arguments: streamEvent.arguments },
@@ -363,6 +379,7 @@ function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn
     case 'tool_result':
       return {
         ...current,
+        reasoningActive: false,
         tools: current.tools.map((tool) =>
           tool.callId === streamEvent.callId
             ? { ...tool, result: streamEvent.result, ok: streamEvent.ok, durationMs: streamEvent.durationMs }
@@ -372,6 +389,7 @@ function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn
     case 'approval_request':
       return {
         ...current,
+        reasoningActive: false,
         approvals: [
           ...current.approvals,
           {
@@ -397,6 +415,7 @@ function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn
     case 'question':
       return {
         ...current,
+        reasoningActive: false,
         questions: [
           ...current.questions,
           { questionId: streamEvent.questionId, question: streamEvent.question, options: streamEvent.options },
@@ -420,10 +439,12 @@ function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn
         usage: { promptTokens: streamEvent.promptTokens, completionTokens: streamEvent.completionTokens },
       };
     case 'error':
-      return { ...current, error: streamEvent.message };
+      return { ...current, compactionWorking: false, error: streamEvent.message };
     case 'done':
       return {
         ...current,
+        reasoningActive: false,
+        compactionWorking: false,
         status:
           streamEvent.status === 'succeeded'
             ? 'succeeded'
@@ -777,11 +798,7 @@ function ToolCollection({ items }: { items: ToolViewItem[] }) {
   const { t } = useI18n();
   const failedCount = items.filter((item) => item.ok === false).length;
   const pendingCount = items.filter((item) => item.ok === undefined).length;
-  const [open, setOpen] = useState(failedCount > 0);
-
-  useEffect(() => {
-    if (failedCount > 0) setOpen(true);
-  }, [failedCount]);
+  const [open, setOpen] = useState(false);
 
   if (items.length === 0) return null;
   if (items.length === 1) {
@@ -913,6 +930,8 @@ function describeRunStep(step: RunStep, t: Translate, lang: Lang): string {
       return t('chat.planHint');
     case 'model':
       return t('chat.trace.modelTools', { count: String(step.toolCount ?? 0) });
+    case 'reasoning':
+      return t('chat.trace.reasoning');
     case 'tool': {
       const status =
         step.status === 'completed'
@@ -1019,6 +1038,7 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
       ? Math.max(0, new Date(run.completedAt).getTime() - new Date(run.startedAt).getTime())
       : null;
   const steps = (run.steps ?? []) as RunStep[];
+  const traceSteps = steps.filter((step) => step.type !== 'reasoning');
   return (
     <details className="run-details" open={run.status === 'failed'}>
       <summary>
@@ -1037,9 +1057,9 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
       </summary>
       <div className="run-body">
         <ContextMeter plan={turn.contextPlan} />
-        {steps.length > 0 && (
+        {traceSteps.length > 0 && (
           <div className="timeline">
-            {steps.map((step, index) => (
+            {traceSteps.map((step, index) => (
               <div className="timeline-row" key={index}>
                 <span className="timeline-dot" />
                 <span className="timeline-text">{describeRunStep(step, t, lang)}</span>
@@ -1273,7 +1293,7 @@ type TurnViewProps = {
   onEditText: (value: string) => void;
   onSubmitEdit: () => void;
   onRegenerate: () => void;
-  onRollback?: (runId: string) => void | Promise<void>;
+  onRollback?: (runId: string) => boolean | void | Promise<boolean | void>;
   onExecutePlan?: () => void;
 };
 
@@ -1292,17 +1312,27 @@ function TurnView({
   onExecutePlan,
 }: TurnViewProps) {
   const { t, lang } = useI18n();
-  const [accepted, setAccepted] = useState(false);
+  const [changesHidden, setChangesHidden] = useState(false);
+  const [changesBusy, setChangesBusy] = useState<'accept' | 'rollback' | null>(null);
+  const [changesError, setChangesError] = useState('');
   const run = turn.run;
+  useEffect(() => {
+    setChangesHidden(false);
+    setChangesBusy(null);
+    setChangesError('');
+  }, [run?.id]);
   const failed = run?.status === 'failed';
   const cancelled = run?.status === 'cancelled';
   const finalText =
     turn.assistantTexts.length > 0 ? turn.assistantTexts[turn.assistantTexts.length - 1] : '';
   const intermediate = turn.assistantTexts.slice(0, -1);
-  const fileChanges = turn.toolSteps.flatMap((step) =>
-    Array.isArray(step.fileChanges) ? (step.fileChanges as FileChangeSummary[]) : [],
-  );
   const steps = (run?.steps ?? []) as RunStep[];
+  const displayToolSteps = turn.toolSteps.filter((step) => step.name !== 'ask_user_question');
+  const fileChanges = turn.toolSteps
+    .flatMap((step) =>
+      Array.isArray(step.fileChanges) ? (step.fileChanges as FileChangeSummary[]) : [],
+    )
+    .filter((change) => change.resolution !== 'accepted' && change.resolution !== 'rolled_back');
   const todoStep = [...steps].reverse().find((step) => step.type === 'todo') as
     | { items?: TodoItem[] }
     | undefined;
@@ -1311,6 +1341,63 @@ function TurnView({
     | { knowledgeSources?: KnowledgeSource[] }
     | undefined;
   const knowledgeSources = contextStep?.knowledgeSources ?? [];
+  const citedSources = citedKnowledgeSources(knowledgeSources, turn.assistantTexts);
+  const answersByQuestion = new Map<string, string>();
+  for (const step of steps) {
+    if (step.type === 'question_answer') {
+      const id = String(step.questionId ?? step.callId ?? '');
+      if (id) answersByQuestion.set(id, String(step.answer ?? ''));
+    }
+  }
+  const questionHistory: QuestionHistoryItem[] = steps
+    .filter((step) => step.type === 'question')
+    .map((step) => {
+      const id = String(step.questionId ?? step.callId ?? '');
+      return {
+        question: String(step.question ?? '').trim(),
+        answer: answersByQuestion.get(id)?.trim() ?? '',
+      };
+    })
+    .filter((item) => item.question && item.answer);
+  const reasoningText = steps
+    .filter((step) => step.type === 'reasoning')
+    .map((step) => String(step.text ?? '').trim())
+    .filter(Boolean)
+    .join('\n\n');
+  const compactionView: CompactionView | null = turn.compaction
+    ? {
+        status: turn.compaction.summarized ? 'done' : 'failed',
+        messageCount: turn.compaction.messageCount,
+        auto: true,
+      }
+    : null;
+
+  const acceptChanges = async () => {
+    if (!run || changesBusy) return;
+    setChangesBusy('accept');
+    setChangesError('');
+    try {
+      await api.acceptRun(run.id);
+      setChangesHidden(true);
+    } catch (reason: any) {
+      setChangesError(reason?.message ?? t('chat.error.changesAction'));
+    } finally {
+      setChangesBusy(null);
+    }
+  };
+
+  const rollbackChanges = async () => {
+    if (!run || !onRollback || changesBusy) return;
+    if (!window.confirm(t('chat.turn.rollbackConfirm'))) return;
+    setChangesBusy('rollback');
+    setChangesError('');
+    try {
+      const ok = await onRollback(run.id);
+      if (ok !== false) setChangesHidden(true);
+    } finally {
+      setChangesBusy(null);
+    }
+  };
 
   return (
     <article className="turn">
@@ -1355,9 +1442,11 @@ function TurnView({
             <Markdown source={text} />
           </div>
         ))}
-        {turn.toolSteps.length > 0 && (
+        {compactionView && <CompactionNotice view={compactionView} />}
+        <QuestionHistory items={questionHistory} />
+        {displayToolSteps.length > 0 && (
           <ToolCollection
-            items={turn.toolSteps.map((step, index) => ({
+            items={displayToolSteps.map((step, index) => ({
               key: `${String(step.callId ?? step.name ?? 'tool')}-${index}`,
               name: String(step.name ?? 'tool'),
               args: step.arguments,
@@ -1367,6 +1456,7 @@ function TurnView({
             }))}
           />
         )}
+        {reasoningText && <ReasoningBlock text={reasoningText} />}
         {finalText ? (
           <div className="assistant-text">
             <Markdown source={finalText} />
@@ -1376,7 +1466,7 @@ function TurnView({
         ) : null}
         {cancelled && <div className="turn-note">{t('chat.turn.stopped')}</div>}
 
-        <CitationSources sources={knowledgeSources} />
+        <CitationSources sources={citedSources} />
 
         {todoStep?.items && todoStep.items.length > 0 && (
           <div className="todo-list">
@@ -1391,7 +1481,7 @@ function TurnView({
           </div>
         )}
 
-        {fileChanges.length > 0 && (
+        {!changesHidden && fileChanges.length > 0 && (
           <div className="changes-bar">
             <div className="changes-summary">
               <Icon name="edit" size={13} />
@@ -1399,16 +1489,20 @@ function TurnView({
               <span className="changes-files">{joinList(fileChanges.map((file) => file.path), lang)}</span>
             </div>
             <div className="changes-actions">
-              <button className="btn btn-ghost btn-sm" onClick={() => setAccepted(true)} disabled={accepted}>
-                {accepted ? t('chat.turn.accepted') : t('chat.turn.accept')}
+              {changesError && <span className="changes-error">{changesError}</span>}
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => void acceptChanges()}
+                disabled={changesBusy !== null}
+              >
+                {changesBusy === 'accept' ? t('chat.turn.accepting') : t('chat.turn.accept')}
               </button>
               <button
                 className="btn btn-ghost btn-sm danger"
-                onClick={() => {
-                  if (run && window.confirm(t('chat.turn.rollbackConfirm'))) void onRollback?.(run.id);
-                }}
+                onClick={() => void rollbackChanges()}
+                disabled={changesBusy !== null}
               >
-                {t('chat.turn.rollback')}
+                {changesBusy === 'rollback' ? t('chat.turn.rollingBack') : t('chat.turn.rollback')}
               </button>
             </div>
           </div>
@@ -1503,6 +1597,131 @@ function QuestionCard({ question, onSubmit }: { question: LiveQuestion; onSubmit
   );
 }
 
+type QuestionHistoryItem = { question: string; answer: string };
+
+type CompactionView = {
+  status: 'working' | 'done' | 'failed' | 'empty';
+  messageCount?: number;
+  summary?: string | null;
+  auto?: boolean;
+};
+
+function CompactionNotice({ view }: { view: CompactionView }) {
+  const { t } = useI18n();
+  if (view.status === 'working') {
+    return (
+      <div className="compaction-notice is-working" role="status" aria-live="polite">
+        <span className="reasoning-indicator" aria-hidden="true" />
+        <div className="compaction-copy">
+          <strong>{t('chat.compaction.working')}</strong>
+          <span>{t('chat.compaction.workingHint')}</span>
+        </div>
+      </div>
+    );
+  }
+  if (view.status === 'empty') {
+    return (
+      <div className="compaction-notice is-empty" role="status">
+        <span className="compaction-icon" aria-hidden="true">
+          <Icon name="archive" size={14} />
+        </span>
+        <div className="compaction-copy">
+          <strong>{t('chat.compaction.empty')}</strong>
+        </div>
+      </div>
+    );
+  }
+  const failed = view.status === 'failed';
+  return (
+    <div
+      className={`compaction-notice ${failed ? 'is-failed' : 'is-done'}`}
+      role="status"
+      aria-live="polite"
+    >
+      <span className="compaction-icon" aria-hidden="true">
+        <Icon name={failed ? 'info' : 'archive'} size={14} />
+      </span>
+      <div className="compaction-main">
+        <div className="compaction-copy">
+          <strong>
+            {failed
+              ? t('chat.compaction.failedTitle')
+              : t(view.auto ? 'chat.compaction.autoDoneTitle' : 'chat.compaction.doneTitle')}
+          </strong>
+          <span>
+            {failed
+              ? t(view.auto ? 'chat.compaction.failedAuto' : 'chat.compaction.failed')
+              : t(view.auto ? 'chat.compaction.autoDone' : 'chat.compaction.done', {
+                  count: view.messageCount ?? 0,
+                })}
+          </span>
+        </div>
+        {view.summary && (
+          <details className="compaction-summary">
+            <summary>{t('chat.compaction.viewSummary')}</summary>
+            <p>{view.summary}</p>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function QuestionHistory({ items }: { items: QuestionHistoryItem[] }) {
+  const { t } = useI18n();
+  if (items.length === 0) return null;
+  const latest = items[items.length - 1];
+  return (
+    <details className="qa-history">
+      <summary>
+        <span className="qa-history-icon" aria-hidden="true">
+          <Icon name="chat" size={13} />
+        </span>
+        <span className="qa-history-title">
+          {t('chat.question.history', { count: items.length })}
+        </span>
+        <span className="qa-history-preview">{latest.answer}</span>
+        <Icon name="chevron" size={13} className="qa-history-chevron" />
+      </summary>
+      <div className="qa-history-body">
+        {items.map((item, index) => (
+          <div className="qa-history-item" key={`${item.question}-${index}`}>
+            <div className="qa-history-line">
+              <span className="qa-history-label">{t('chat.question.agent')}</span>
+              <span className="qa-history-value">{item.question}</span>
+            </div>
+            <div className="qa-history-line qa-history-answer">
+              <span className="qa-history-label">{t('chat.question.you')}</span>
+              <span className="qa-history-value">{item.answer}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function ReasoningBlock({ text, active = false }: { text: string; active?: boolean }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className={`reasoning-block${active ? ' is-active' : ''}`}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="reasoning-indicator" aria-hidden="true" />
+        <span className="reasoning-title">
+          {t(active ? 'chat.reasoning.active' : 'chat.reasoning.done')}
+        </span>
+        <Icon name="chevron" size={13} className="reasoning-chevron" />
+      </summary>
+      <pre className="reasoning-text">{text}</pre>
+    </details>
+  );
+}
+
 function LiveTurnView({
   live,
   referenceLabels,
@@ -1518,6 +1737,12 @@ function LiveTurnView({
 }) {
   const { t } = useI18n();
   const streaming = live.status === 'streaming';
+  const pendingQuestions = live.questions.filter((question) => !question.answer);
+  const answeredQuestions = live.questions
+    .filter((question) => Boolean(question.answer))
+    .map((question) => ({ question: question.question, answer: question.answer ?? '' }));
+  const displayTools = live.tools.filter((tool) => tool.name !== 'ask_user_question');
+  const citedSources = citedKnowledgeSources(live.knowledgeSources ?? [], [live.text]);
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!streaming) return;
@@ -1536,26 +1761,6 @@ function LiveTurnView({
         </div>
       </div>
       <div className="assistant-block">
-        {live.tools.length > 0 && (
-          <ToolCollection
-            items={live.tools.map((tool) => ({
-              key: tool.callId,
-              name: tool.name,
-              args: tool.arguments,
-              result: tool.result,
-              ok: tool.ok,
-              durationMs: tool.durationMs,
-              output: tool.output,
-            }))}
-          />
-        )}
-
-        {live.subagents
-          .filter((item) => !live.tools.some((tool) => tool.callId === item.callId && tool.ok !== undefined))
-          .map((item) => (
-            <SubagentCard key={item.callId} tasks={item.tasks} />
-          ))}
-
         {live.approvals.map((approval) => {
           const oneOffOnly =
             approval.tool === 'computer' || (approval.tool === 'run_command' && approval.risk === 'high');
@@ -1614,13 +1819,35 @@ function LiveTurnView({
           );
         })}
 
-        {live.questions.map((question) => (
+        {pendingQuestions.map((question) => (
           <QuestionCard
             key={question.questionId}
             question={question}
             onSubmit={(answer) => onAnswer(question.questionId, answer)}
           />
         ))}
+
+        <QuestionHistory items={answeredQuestions} />
+
+        {displayTools.length > 0 && (
+          <ToolCollection
+            items={displayTools.map((tool) => ({
+              key: tool.callId,
+              name: tool.name,
+              args: tool.arguments,
+              result: tool.result,
+              ok: tool.ok,
+              durationMs: tool.durationMs,
+              output: tool.output,
+            }))}
+          />
+        )}
+
+        {live.subagents
+          .filter((item) => !live.tools.some((tool) => tool.callId === item.callId && tool.ok !== undefined))
+          .map((item) => (
+            <SubagentCard key={item.callId} tasks={item.tasks} />
+          ))}
 
         {live.todos.length > 0 && (
           <div className="todo-list">
@@ -1635,19 +1862,33 @@ function LiveTurnView({
           </div>
         )}
 
+        {live.compactionWorking && <CompactionNotice view={{ status: 'working' }} />}
+        {live.compaction && (
+          <CompactionNotice
+            view={{
+              status: live.compaction.summarized ? 'done' : 'failed',
+              messageCount: live.compaction.messageCount,
+            }}
+          />
+        )}
+
+        {live.reasoning && (
+          <ReasoningBlock text={live.reasoning} active={streaming && live.reasoningActive} />
+        )}
+
         {live.text ? (
           <div className="assistant-text">
             <Markdown source={live.text} />
             {streaming && <span className="stream-cursor" />}
           </div>
-        ) : streaming && live.approvals.every((item) => item.decision) && live.questions.length === 0 ? (
+        ) : streaming && !live.reasoning && live.approvals.every((item) => item.decision) && pendingQuestions.length === 0 ? (
           <div className="thinking-line">
             <span className="thinking-dot" />
             <span className="thinking-dot" />
             <span className="thinking-dot" />
           </div>
         ) : null}
-        <CitationSources sources={live.knowledgeSources ?? []} />
+        <CitationSources sources={citedSources} />
         {live.error && <div className="error-inline">{live.error}</div>}
         {live.status === 'cancelled' && <div className="turn-note">{t('chat.turn.stopped')}</div>}
         {streaming && (
@@ -1699,6 +1940,7 @@ export function ChatPage() {
   const [contextOpen, setContextOpen] = useState(false);
   const [contextPosition, setContextPosition] = useState<FixedPopoverPosition | null>(null);
   const [compacting, setCompacting] = useState(false);
+  const [compactionFeedback, setCompactionFeedback] = useState<CompactionView | null>(null);
   const [workspaceFiles, setWorkspaceFiles] = useState<string[]>([]);
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionPosition, setMentionPosition] = useState<FixedPopoverPosition | null>(null);
@@ -1716,8 +1958,11 @@ export function ChatPage() {
   } | null>(null);
   const { t, lang } = useI18n();
   const locale = localeFor(lang);
+  const [atBottom, setAtBottom] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const chatColumnRef = useRef<HTMLDivElement>(null);
+  const programmaticScrollTopRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLFormElement>(null);
@@ -1761,9 +2006,21 @@ export function ChatPage() {
   const currentWorkspaceId = conversation?.workspaceId ?? draftWorkspaceId ?? '';
   const currentWorkspace = workspaces.find((item) => item.id === currentWorkspaceId) ?? null;
   const permissionMode = conversation?.permissionMode ?? draftPermissionMode;
-  const reasoningEffort = conversation?.reasoningEffort ?? draftReasoningEffort;
-  const reasoningSupported = Boolean(selectedModel?.capabilities?.includes('reasoning'));
-  const displayedReasoningEffort = reasoningSupported ? reasoningEffort : 'auto';
+  const reasoningLevels = reasoningLevelsForModel(selectedModel);
+  const requestedReasoningEffort = conversation?.reasoningEffort ?? draftReasoningEffort;
+  const reasoningSupported = reasoningLevels.length > 0;
+  const reasoningEffort: ReasoningEffort =
+    reasoningSupported &&
+    (requestedReasoningEffort === 'auto' ||
+      reasoningLevels.includes(requestedReasoningEffort as ReasoningLevel))
+      ? requestedReasoningEffort
+      : 'auto';
+  const displayedReasoningEffort = reasoningEffort;
+  const reasoningOptions = REASONING_OPTIONS.filter(
+    (option) =>
+      option.value === 'auto' ||
+      reasoningLevels.includes(option.value as ReasoningLevel),
+  );
   const contextWindowOverride = conversation ? conversation.contextWindowOverride : draftContextWindow;
   const contextWindowTokens = contextWindowOverride ?? selectedModel?.contextWindow ?? 0;
   const visionSupported = Boolean(selectedModel?.capabilities?.includes('vision'));
@@ -1867,6 +2124,8 @@ export function ChatPage() {
     activeIdRef.current = activeId;
     setError('');
     setNotice('');
+    setCompactionFeedback(null);
+    setAtBottom(true);
     setEditingTitle(false);
     setEditingTurnKey('');
     setEditText('');
@@ -1886,10 +2145,12 @@ export function ChatPage() {
     if (!activeId) {
       setDetail(null);
       stickRef.current = true;
+      setAtBottom(true);
       return;
     }
     let cancelled = false;
     stickRef.current = true;
+    setAtBottom(true);
     api
       .conversation(activeId)
       .then((data) => {
@@ -1913,15 +2174,47 @@ export function ChatPage() {
     element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
   }, [input]);
 
-  useEffect(() => {
+  const scrollToBottom = useCallback(() => {
     const element = scrollRef.current;
-    if (element && stickRef.current) element.scrollTop = element.scrollHeight;
-  }, [detail, live, activeId]);
+    if (!element) return;
+    const target = Math.max(0, element.scrollHeight - element.clientHeight);
+    programmaticScrollTopRef.current = target;
+    element.scrollTop = target;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!stickRef.current) return;
+    scrollToBottom();
+    const frame = window.requestAnimationFrame(() => {
+      if (stickRef.current) scrollToBottom();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [detail, live, activeId, compactionFeedback, scrollToBottom]);
+
+  useLayoutEffect(() => {
+    const content = chatColumnRef.current;
+    if (!content || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) scrollToBottom();
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [activeId, scrollToBottom]);
 
   const onScroll = () => {
     const element = scrollRef.current;
     if (!element) return;
-    stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 140;
+    const target = programmaticScrollTopRef.current;
+    if (target !== null && Math.abs(element.scrollTop - target) <= 2) {
+      programmaticScrollTopRef.current = null;
+      stickRef.current = true;
+      setAtBottom(true);
+      return;
+    }
+    programmaticScrollTopRef.current = null;
+    const nextStick = element.scrollHeight - element.scrollTop - element.clientHeight <= 48;
+    stickRef.current = nextStick;
+    setAtBottom(nextStick);
   };
 
   const handleInput = (value: string, references: ComposerReference[] = composerReferences) => {
@@ -2545,13 +2838,15 @@ export function ChatPage() {
     }
   };
 
-  const rollbackRun = async (runId: string) => {
+  const rollbackRun = async (runId: string): Promise<boolean> => {
     try {
       const result = await api.rollbackRun(runId);
       await reloadDetail();
       setNotice(t('chat.notice.rolledBack', { count: result.restored.length, files: joinList(result.restored, lang) }));
+      return true;
     } catch (reason: any) {
       setError(reason?.message ?? t('chat.error.rollback'));
+      return false;
     }
   };
 
@@ -2669,18 +2964,41 @@ export function ChatPage() {
     void setKnowledgeMount(next);
   };
 
-  const compactContext = async () => {
-    if (!conversation || compacting) return;
+  const runCompaction = async (conversationId: string): Promise<boolean> => {
+    if (!conversationId || compacting) return false;
     setCompacting(true);
+    setCompactionFeedback({ status: 'working' });
+    stickRef.current = true;
+    setAtBottom(true);
+    scrollToBottom();
     try {
-      const result = await api.compactConversation(conversation.id);
+      const result = await api.compactConversation(conversationId);
       await reloadDetail();
-      setNotice(result.summarized ? t('chat.notice.compactedHistory', { count: result.messageCount }) : t('chat.notice.nothingToCompact'));
+      if (result.summarized) {
+        setCompactionFeedback({
+          status: 'done',
+          messageCount: result.messageCount,
+          summary: result.summary,
+        });
+      } else if (result.messageCount > 0) {
+        setCompactionFeedback({ status: 'failed', messageCount: result.messageCount });
+      } else {
+        setCompactionFeedback({ status: 'empty' });
+      }
+      return true;
     } catch (reason: any) {
+      setCompactionFeedback(null);
       setError(reason?.message ?? t('chat.error.compactFailed'));
+      return false;
     } finally {
       setCompacting(false);
     }
+  };
+
+  const compactContext = async () => {
+    if (!conversation || compacting) return;
+    setContextOpen(false);
+    await runCompaction(conversation.id);
   };
 
   const pickStarter = (prompt: string) => {
@@ -2768,9 +3086,13 @@ export function ChatPage() {
     setRunning(true);
     setStopping(false);
     stickRef.current = true;
+    setAtBottom(true);
+    setCompactionFeedback(null);
     setLive({
       input: text,
       attachments,
+      reasoning: '',
+      reasoningActive: false,
       text: '',
       tools: [],
       subagents: [],
@@ -2830,7 +3152,7 @@ export function ChatPage() {
           ...(initialModelId ? { modelId: initialModelId } : {}),
           ...(currentWorkspace ? { workspaceId: currentWorkspace.id } : {}),
           ...(draftContextWindow !== null ? { contextWindowOverride: draftContextWindow } : {}),
-          ...(draftReasoningEffort !== 'auto' ? { reasoningEffort: draftReasoningEffort } : {}),
+          ...(reasoningEffort !== 'auto' ? { reasoningEffort } : {}),
         });
         if (draftPermissionMode !== 'ask') {
           try {
@@ -2893,17 +3215,7 @@ export function ChatPage() {
         setNotice(t('chat.notice.compactNoConversation'));
         return true;
       }
-      setCompacting(true);
-      try {
-        const result = await api.compactConversation(activeId);
-        if (result.summarized) setNotice(t('chat.notice.compactedMessages', { count: result.messageCount }));
-        else setNotice(t('chat.notice.noNewHistory'));
-        await reloadDetail();
-      } catch (reason: any) {
-        setError(reason?.message ?? t('chat.error.compactContext'));
-      } finally {
-        setCompacting(false);
-      }
+      await runCompaction(activeId);
       return true;
     }
     if (name === 'plan') {
@@ -3270,7 +3582,7 @@ export function ChatPage() {
       )}
 
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
-        <div className="chat-column">
+        <div className="chat-column" ref={chatColumnRef}>
           {!ready ? (
             <div className="chat-loading">{t('chat.loading')}</div>
           ) : models.length === 0 ? (
@@ -3357,12 +3669,27 @@ export function ChatPage() {
                   onAnswer={(questionId, answer) => void answerQuestion(questionId, answer)}
                 />
               )}
+              {compactionFeedback && <CompactionNotice view={compactionFeedback} />}
             </>
           )}
         </div>
       </div>
 
       <div className="composer-wrap">
+        {!atBottom && activeId && detail && !showWelcome && (
+          <button
+            type="button"
+            className="chat-jump-bottom"
+            onClick={() => {
+              stickRef.current = true;
+              scrollToBottom();
+              setAtBottom(true);
+            }}
+          >
+            <Icon name="arrowDown" size={14} />
+            <span>{t('chat.jumpToBottom')}</span>
+          </button>
+        )}
         {slashCandidates.length > 0 && (
           <div className="mention-popover slash-popover" role="listbox" aria-label={t('chat.slash.aria')}>
             {slashCandidates.map((candidate, index) => (
@@ -3820,7 +4147,7 @@ export function ChatPage() {
                 value={displayedReasoningEffort}
                 options={
                   reasoningSupported
-                    ? REASONING_OPTIONS.map((option) => ({
+                    ? reasoningOptions.map((option) => ({
                         value: option.value,
                         label: t(option.labelKey),
                         hint: t(option.hintKey),

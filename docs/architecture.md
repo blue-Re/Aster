@@ -72,7 +72,7 @@ run_started → context（plan + 可选 compaction） → message_delta* → [to
 
 ## Provider 层
 
-- `OpenAICompatibleProvider`：fetch 流式 + 手写 SSE 解析（跨 chunk 聚合 tool_calls、usage、`[DONE]`）；服务端忽略 stream 参数时自动按完整 JSON 处理；对声明 reasoning 能力的模型透传对话级 `reasoning_effort`
+- `OpenAICompatibleProvider`：fetch 流式 + 手写 SSE 解析（跨 chunk 聚合 tool_calls、usage、`[DONE]`）；服务端忽略 stream 参数时自动按完整 JSON 处理；按模型声明的 `reasoningEfforts` 透传对话级 `reasoning_effort`，并解析流式 / 非流式 `reasoning`、`reasoning_content` 为可见运行轨迹
 - 重试：仅对可重试错误（连接失败 / 408 / 429 / 5xx）且**尚未输出任何文本**时重试 2 次（500ms / 1500ms 退避；参考 `Retry-After` 并封顶 5s）
 - 超时：流式按**空闲超时**（`MODEL_TIMEOUT_MS`，默认 120s，收到数据即重置）；`complete()` 内部调用按总超时（`INTERNAL_MODEL_TIMEOUT_MS`，默认 30s）
 - 取消：外部 AbortSignal 直接透传

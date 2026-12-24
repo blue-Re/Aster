@@ -373,6 +373,7 @@ export class AgentRuntime {
       let compaction: { summarized: boolean; upToSeq: number; messageCount: number } | undefined;
 
       if (assembled.needsCompaction) {
+        emit({ type: 'context_compacting' });
         compaction = await this.compactHistory(
           conversationId,
           assembled.compactUpToSeq,
@@ -433,7 +434,8 @@ export class AgentRuntime {
       const reasoningEffort =
         capabilities.includes('reasoning') &&
         conversation.reasoningEffort &&
-        conversation.reasoningEffort !== 'auto'
+        conversation.reasoningEffort !== 'auto' &&
+        (model.reasoningEfforts ?? []).includes(conversation.reasoningEffort)
           ? conversation.reasoningEffort
           : undefined;
       let finalText = '';
@@ -441,8 +443,10 @@ export class AgentRuntime {
 
       for (let stepIndex = 0; stepIndex < agent.maxSteps; stepIndex += 1) {
         let stepContent = '';
+        let stepReasoning = '';
         let toolCalls: ToolCallPayload[] = [];
         let stepUsage: UsageInfo | undefined;
+        let stepFinishReason: string | undefined;
 
         for await (const event of provider.stream(
           {
@@ -455,7 +459,10 @@ export class AgentRuntime {
           },
           signal,
         )) {
-          if (event.type === 'text') {
+          if (event.type === 'reasoning') {
+            stepReasoning += event.text;
+            emit({ type: 'reasoning_delta', text: event.text });
+          } else if (event.type === 'text') {
             stepContent += event.text;
             streamedText += event.text;
             emit({ type: 'message_delta', text: event.text });
@@ -463,7 +470,18 @@ export class AgentRuntime {
             stepContent = event.content || stepContent;
             toolCalls = event.toolCalls;
             stepUsage = event.usage;
+            stepFinishReason = event.finishReason;
           }
+        }
+
+        const reasoningText = stepReasoning.trim();
+        if (reasoningText) {
+          steps.push({
+            type: 'reasoning',
+            step: stepIndex + 1,
+            text: reasoningText,
+            chars: reasoningText.length,
+          });
         }
 
         if (stepUsage && (stepUsage.promptTokens !== undefined || stepUsage.completionTokens !== undefined)) {
@@ -472,6 +490,13 @@ export class AgentRuntime {
         }
 
         if (toolCalls.length === 0) {
+          if (!stepContent.trim() && reasoningText) {
+            throw new Error(
+              stepFinishReason === 'length'
+                ? '模型在推理阶段用完了输出预算，未生成最终回答。请提高最大输出 token，或降低推理强度 / 关闭推理。'
+                : '模型只返回了推理过程，未生成最终回答。',
+            );
+          }
           finalText = stepContent;
           finished = true;
           break;
@@ -556,6 +581,7 @@ export class AgentRuntime {
                 dataDir: config.dataDir,
                 skills: skillCatalog,
                 tasks: subTasks,
+                ...(reasoningEffort ? { reasoningEffort } : {}),
                 signal,
               });
               const summaries = subResults.map((item) => ({

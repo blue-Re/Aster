@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { HarnessDb } from '@aster/db';
 
 export type FileChangeType = 'create' | 'modify' | 'delete';
+export type FileChangeResolution = 'pending' | 'accepted' | 'rolled_back';
 
 export type NewFileChange = {
   path: string;
@@ -18,6 +19,8 @@ export type FileChangeRow = NewFileChange & {
   id: string;
   runId: string;
   conversationId: string;
+  resolution: FileChangeResolution;
+  resolvedAt: string | null;
   createdAt: string;
 };
 
@@ -33,6 +36,8 @@ type RawFileChange = {
   diff: string;
   added: number;
   removed: number;
+  resolution: string | null;
+  resolved_at: string | null;
   created_at: string;
 };
 
@@ -41,6 +46,11 @@ function mapChange(row: RawFileChange): FileChangeRow {
     id: row.id,
     runId: row.run_id,
     conversationId: row.conversation_id,
+    resolution:
+      row.resolution === 'accepted' || row.resolution === 'rolled_back'
+        ? row.resolution
+        : 'pending',
+    resolvedAt: row.resolved_at,
     path: row.path,
     absPath: row.abs_path,
     changeType: row.change_type as FileChangeType,
@@ -96,5 +106,13 @@ export class FileChangeRepository {
       )
       .all(conversationId, limit) as unknown as RawFileChange[];
     return rows.map(mapChange);
+  }
+
+  resolveRun(runId: string, resolution: Exclude<FileChangeResolution, 'pending'>): number {
+    const now = new Date().toISOString();
+    const result = this.db
+      .prepare('UPDATE file_changes SET resolution = ?, resolved_at = ? WHERE run_id = ?')
+      .run(resolution, now, runId);
+    return Number(result.changes ?? 0);
   }
 }

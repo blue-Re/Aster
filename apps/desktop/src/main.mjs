@@ -22,6 +22,12 @@ function appIconPath(preferIco = false) {
   return join(base, preferIco ? 'icon.ico' : 'icon.png');
 }
 
+function applyDesktopIcon() {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  const icon = appIconPath(false);
+  if (existsSync(icon)) app.dock.setIcon(icon);
+}
+
 function hasAppData(dir) {
   return ['aster.db', 'harness.db', 'credentials.json', 'telemetry.json', 'attachments', 'backups', 'skills', 'commands'].some(
     (name) => existsSync(join(dir, name)),
@@ -30,6 +36,7 @@ function hasAppData(dir) {
 
 function reuseLegacyUserDataIfNeeded() {
   const current = app.getPath('userData');
+  // 旧版产品名对应的数据目录：仅用于升级时兼容读取，不是当前产品/安装包名称。
   const legacy = join(app.getPath('appData'), 'Glass Harness');
   if (!hasAppData(current) && hasAppData(legacy)) app.setPath('userData', legacy);
 }
@@ -593,6 +600,7 @@ function registerLanguageIpc() {
 
 app.whenReady().then(async () => {
   await initDesktopI18n(app.getLocale());
+  applyDesktopIcon();
   const aboutIcon = appIconPath(process.platform === 'win32');
   app.setAboutPanelOptions({
     applicationName: 'Aster',

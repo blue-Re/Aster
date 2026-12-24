@@ -478,6 +478,21 @@ const MIGRATIONS: Migration[] = [
       WHERE document_id = 'doc_harness_guide';
     `,
   },
+  {
+    version: 15,
+    name: 'model-reasoning-efforts',
+    sql: `
+      ALTER TABLE models ADD COLUMN reasoning_efforts TEXT;
+    `,
+  },
+  {
+    version: 16,
+    name: 'file-change-resolution',
+    sql: `
+      ALTER TABLE file_changes ADD COLUMN resolution TEXT NOT NULL DEFAULT 'pending';
+      ALTER TABLE file_changes ADD COLUMN resolved_at TEXT;
+    `,
+  },
 ];
 
 function nowIso(): string {

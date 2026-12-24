@@ -113,6 +113,15 @@ function planner(body: any): Intent {
       usage: { prompt_tokens: 400, completion_tokens: 40 },
     };
   }
+  if (String(lastUser?.content ?? '').includes('本地推理')) {
+    return {
+      kind: 'reply',
+      reasoning: '先检查本地模型的能力和参数，再组织最终回答。',
+      reasoningField: 'reasoning',
+      text: '本地推理回复。',
+      usage: { prompt_tokens: 50, completion_tokens: 20 },
+    };
+  }
   return {
     kind: 'reply',
     text: `收到：${String(lastUser?.content ?? '').slice(0, 30)}（测试回复）`,
@@ -454,16 +463,23 @@ test('上下文压缩：超出窗口时自动摘要并注入', async () => {
   const longMessage = (n: number): string => `长消息${n}：${'这是用于撑爆上下文窗口的长文本。'.repeat(12)}`;
 
   let compactionSeen = false;
-  for (let round = 1; round <= 4; round += 1) {
+  for (let round = 1; round <= 8; round += 1) {
     const events = await collectSse(conversationId, longMessage(round));
     const contextEvent = events.find((event) => event.type === 'context');
     assert.ok(contextEvent, '每轮都应有 context 事件');
     assert.ok(contextEvent.plan.totalTokens <= contextEvent.plan.inputBudget + 64);
+    if (contextEvent.compaction) {
+      assert.ok(
+        events.some((event) => event.type === 'context_compacting'),
+        '自动压缩前应先发出压缩中事件，供对话页即时反馈',
+      );
+    }
     if (contextEvent.compaction?.summarized) compactionSeen = true;
     assert.equal(events[events.length - 1].type, 'done');
+    if (compactionSeen) break;
   }
 
-  assert.ok(compactionSeen, '4 轮长消息内应触发过上下文压缩');
+  assert.ok(compactionSeen, '8 轮长消息内应触发过上下文压缩');
 
   const detail = await api(`/api/conversations/${conversationId}`);
   assert.ok(detail.body.conversation.summary, '会话应存有滚动摘要');
@@ -793,6 +809,13 @@ test('知识引用：context 事件与步骤带 knowledgeSources', async () => {
       content: '备份失败时请检查磁盘空间，并查看 /var/log/backup.log 里的错误信息。',
     }),
   });
+  await api(`/api/knowledge-bases/${base.body.id}/documents`, {
+    method: 'POST',
+    body: JSON.stringify({
+      title: '闲聊记录.txt',
+      content: '你可以随便聊聊，今天只聊生活，什么都可以。',
+    }),
+  });
   const model = await api('/api/models', {
     method: 'POST',
     body: JSON.stringify({
@@ -818,12 +841,25 @@ test('知识引用：context 事件与步骤带 knowledgeSources', async () => {
   assert.ok(contextEvent.knowledgeSources && contextEvent.knowledgeSources.length >= 1);
   assert.match(contextEvent.knowledgeSources[0].title, /备份手册/);
   assert.equal(contextEvent.knowledgeSources[0].index, 1);
+  assert.ok(
+    contextEvent.knowledgeSources.every((source: any) => !source.title.includes('闲聊记录')),
+    '与问题无关的知识片段不应被引用',
+  );
 
   const detail = await api(`/api/conversations/${conversation.body.id}`);
   const run = detail.body.runs[detail.body.runs.length - 1];
   const contextStep = run.steps.find((step: any) => step.type === 'context');
   assert.ok(contextStep.knowledgeSources.length >= 1);
   assert.ok(contextStep.knowledgeSources[0].snippet.includes('磁盘空间'));
+
+  const unrelatedEvents = await collectSse(conversation.body.id, '你可以写代码嘛');
+  const unrelatedContext = unrelatedEvents.find((event: any) => event.type === 'context');
+  assert.equal(
+    unrelatedContext.knowledgeSources?.length ?? 0,
+    0,
+    '闲聊类提问不应因为“可以 / 你可”等停用词召回无关知识',
+  );
+
   await api(`/api/knowledge-bases/${base.body.id}`, { method: 'DELETE' });
 });
 
@@ -1202,6 +1238,7 @@ test('对话参数：1M 上下文窗口与推理强度创建、持久化并传�
       capabilities: ['tools', 'reasoning'],
     }),
   });
+  assert.deepEqual(model.body.reasoningEfforts, ['none', 'low', 'medium', 'high']);
   const agent = await api('/api/agents', {
     method: 'POST',
     body: JSON.stringify({ name: '推理参数助手', modelId: model.body.id, toolNames: [] }),
@@ -1219,7 +1256,15 @@ test('对话参数：1M 上下文窗口与推理强度创建、持久化并传�
   assert.equal(conversation.body.reasoningEffort, 'high');
 
   const beforeHigh = fake.requests.length;
-  const events = await collectSse(conversation.body.id, '验证长上下文和推理强度');
+  const events = await collectSse(conversation.body.id, '本地推理：验证长上下文和推理强度');
+  assert.equal(
+    events
+      .filter((event: any) => event.type === 'reasoning_delta')
+      .map((event: any) => event.text)
+      .join(''),
+    '先检查本地模型的能力和参数，再组织最终回答。',
+    'SSE 应转发模型返回的 reasoning 增量',
+  );
   const contextEvent = events.find((event: any) => event.type === 'context');
   assert.equal(contextEvent.plan.windowTokens, 1_000_000, 'context plan 应使用 1M 覆盖');
   const mainHigh = fake.requests
@@ -1232,6 +1277,14 @@ test('对话参数：1M 上下文窗口与推理强度创建、持久化并传�
     );
   assert.ok(mainHigh, '应发出主对话请求');
   assert.equal(mainHigh.reasoning_effort, 'high', '主请求应携带对话推理强度');
+  const detailAfterHigh = await api(`/api/conversations/${conversation.body.id}`);
+  const reasonedRun = detailAfterHigh.body.runs.find((run: any) => String(run.input).includes('本地推理'));
+  const reasoningStep = reasonedRun?.steps?.find((step: any) => step.type === 'reasoning');
+  assert.equal(
+    reasoningStep?.text,
+    '先检查本地模型的能力和参数，再组织最终回答。',
+    '推理过程应落入运行轨迹',
+  );
 
   await api(`/api/conversations/${conversation.body.id}`, {
     method: 'PATCH',
@@ -1285,5 +1338,59 @@ test('对话参数：1M 上下文窗口与推理强度创建、持久化并传�
     'reasoning_effort' in mainUnsupported,
     false,
     '模型未声明 reasoning 能力时不应发送 reasoning_effort',
+  );
+
+  const binaryModel = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Fake Toggle Reasoning Model',
+      providerType: 'openai_compatible',
+      modelName: 'fake-chat',
+      baseUrl: fake.baseUrl,
+      capabilities: ['tools', 'reasoning'],
+      reasoningEfforts: ['none', 'on'],
+    }),
+  });
+  assert.deepEqual(binaryModel.body.reasoningEfforts, ['none', 'on']);
+  const binaryAgent = await api('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify({ name: '开关推理助手', modelId: binaryModel.body.id, toolNames: [] }),
+  });
+  const binaryConversation = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ agentId: binaryAgent.body.id, reasoningEffort: 'on' }),
+  });
+  const beforeOn = fake.requests.length;
+  await collectSse(binaryConversation.body.id, '验证布尔推理模型');
+  const mainOn = fake.requests
+    .slice(beforeOn)
+    .map((request) => request.body)
+    .find(
+      (body) =>
+        !JSON.stringify(body.messages).includes('记忆整理器') &&
+        !JSON.stringify(body.messages).includes('对话压缩器'),
+    );
+  assert.ok(mainOn);
+  assert.equal(mainOn.reasoning_effort, 'high', '布尔 on 档位应对应开启 thinking');
+
+  await api(`/api/conversations/${binaryConversation.body.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reasoningEffort: 'low' }),
+  });
+  const beforeUndeclared = fake.requests.length;
+  await collectSse(binaryConversation.body.id, '验证未声明档位被忽略');
+  const mainUndeclared = fake.requests
+    .slice(beforeUndeclared)
+    .map((request) => request.body)
+    .find(
+      (body) =>
+        !JSON.stringify(body.messages).includes('记忆整理器') &&
+        !JSON.stringify(body.messages).includes('对话压缩器'),
+    );
+  assert.ok(mainUndeclared);
+  assert.equal(
+    'reasoning_effort' in mainUndeclared,
+    false,
+    '模型未声明的 reasoning effort 档位不应发送',
   );
 });

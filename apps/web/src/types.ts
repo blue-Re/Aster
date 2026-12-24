@@ -4,7 +4,9 @@ import type {
   MessageImage,
   MemoryEventItem,
   MemoryKind,
+  ModelCapability,
   ReasoningEffort,
+  ReasoningLevel,
   StoredAttachment,
   StreamEvent,
   UsageInfo,
@@ -16,7 +18,9 @@ export type {
   MessageImage,
   MemoryEventItem,
   MemoryKind,
+  ModelCapability,
   ReasoningEffort,
+  ReasoningLevel,
   StoredAttachment,
   StreamEvent,
   UsageInfo,
@@ -109,6 +113,7 @@ export type Model = {
   maxOutputTokens: number;
   temperature: number;
   capabilities: string[];
+  reasoningEfforts: ReasoningLevel[];
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
@@ -119,6 +124,7 @@ export type DiscoveredModel = {
   size?: number;
   capabilities?: string[];
   contextWindow?: number;
+  reasoningEfforts?: ReasoningLevel[];
 };
 
 export type Agent = {
@@ -310,7 +316,15 @@ export type Workspace = {
 };
 
 export type WorkspaceTreeEntry = { path: string; type: 'file' | 'dir'; size?: number };
-export type FileChangeSummary = { path: string; changeType: 'create' | 'modify' | 'delete'; added: number; removed: number; diff: string };
+export type FileChangeSummary = {
+  path: string;
+  changeType: 'create' | 'modify' | 'delete';
+  added: number;
+  removed: number;
+  diff: string;
+  resolution?: 'pending' | 'accepted' | 'rolled_back';
+  resolvedAt?: string | null;
+};
 export type TodoItem = { content: string; status: 'pending' | 'in_progress' | 'done' };
 
 export type Health = {

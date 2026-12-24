@@ -4,10 +4,23 @@ import { api } from '../../api';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
 import { joinList, localeFor, useI18n, type TranslationKey } from '../../lib/i18n';
+import {
+  DEFAULT_REASONING_LEVELS,
+  normalizeModelCapabilities,
+  normalizeReasoningLevels,
+  REASONING_LEVEL_ORDER,
+} from '../../lib/models';
 import { PROVIDER_PRESETS } from '../../lib/providers';
 import { deleteModelSecret, listModelSecretIds, saveModelSecret } from '../../lib/secrets';
 import { useAppData } from '../../state/app';
-import type { Agent, DiagnosticsOverview, DiscoveredModel, Model } from '../../types';
+import type {
+  Agent,
+  DiagnosticsOverview,
+  DiscoveredModel,
+  Model,
+  ModelCapability,
+  ReasoningLevel,
+} from '../../types';
 import { AutomationPanel } from './automation-panel';
 import { ExtensionsPanel } from './extensions-panel';
 import { GeneralPanel } from './general-panel';
@@ -16,7 +29,7 @@ import { GeneralPanel } from './general-panel';
 /* 模型                                                                */
 /* ------------------------------------------------------------------ */
 
-type Capability = 'tools' | 'vision' | 'reasoning' | 'embedding';
+type Capability = ModelCapability;
 
 const CAPABILITY_KEYS: Record<Capability, TranslationKey> = {
   tools: 'settings.models.cap.tools',
@@ -34,6 +47,14 @@ const CAPABILITY_HINT_KEYS: Record<Capability, TranslationKey> = {
 
 const CAPABILITIES: Capability[] = ['tools', 'vision', 'reasoning', 'embedding'];
 
+const REASONING_LEVEL_KEYS: Record<ReasoningLevel, TranslationKey> = {
+  none: 'chat.reasoning.short.none',
+  on: 'chat.reasoning.short.on',
+  low: 'chat.reasoning.short.low',
+  medium: 'chat.reasoning.short.medium',
+  high: 'chat.reasoning.short.high',
+};
+
 type ModelForm = {
   name: string;
   providerType: 'openai_compatible' | 'mock';
@@ -46,6 +67,7 @@ type ModelForm = {
   temperature: string;
   description: string;
   capabilities: Capability[];
+  reasoningEfforts: ReasoningLevel[];
 };
 
 const EMPTY_MODEL_FORM: ModelForm = {
@@ -60,6 +82,7 @@ const EMPTY_MODEL_FORM: ModelForm = {
   temperature: '0.3',
   description: '',
   capabilities: ['tools'],
+  reasoningEfforts: [],
 };
 
 function modelFormFromModel(model: Model): ModelForm {
@@ -77,6 +100,7 @@ function modelFormFromModel(model: Model): ModelForm {
     capabilities: (model.capabilities ?? ['tools']).filter((item): item is Capability =>
       (CAPABILITIES as string[]).includes(item),
     ),
+    reasoningEfforts: normalizeReasoningLevels(model.reasoningEfforts),
   };
 }
 
@@ -92,6 +116,7 @@ function modelPayloadFromForm(form: ModelForm): Record<string, unknown> {
     temperature: Number.isFinite(Number(form.temperature)) ? Number(form.temperature) : 0.3,
     description: form.description.trim(),
     capabilities: form.capabilities,
+    reasoningEfforts: form.reasoningEfforts,
   };
 }
 
@@ -186,17 +211,34 @@ function ModelsPanel() {
   };
 
   const pickDiscovered = (item: DiscoveredModel) => {
-    setEditingId('');
+    const capabilities = normalizeModelCapabilities(item.capabilities);
+    const existing = models.find(
+      (model) => model.modelName === item.id && (model.baseUrl ?? '').includes('11434'),
+    );
+    setEditingId(existing?.id ?? '');
     setPresetId('ollama');
     setTestResult(null);
     setForm({
       ...EMPTY_MODEL_FORM,
-      name: `Ollama · ${item.id}`,
+      name: existing?.name ?? `Ollama · ${item.id}`,
       modelName: item.id,
-      baseUrl: 'http://127.0.0.1:11434/v1',
-      apiKeyEnv: '',
+      baseUrl: existing?.baseUrl ?? 'http://127.0.0.1:11434/v1',
+      apiKeyEnv: existing?.apiKeyEnv ?? '',
       apiKey: '',
-      contextWindow: item.contextWindow ? String(item.contextWindow) : EMPTY_MODEL_FORM.contextWindow,
+      contextWindow: item.contextWindow
+        ? String(item.contextWindow)
+        : existing
+          ? String(existing.contextWindow)
+          : EMPTY_MODEL_FORM.contextWindow,
+      maxOutputTokens: existing ? String(existing.maxOutputTokens) : EMPTY_MODEL_FORM.maxOutputTokens,
+      temperature: existing ? String(existing.temperature) : EMPTY_MODEL_FORM.temperature,
+      description: existing?.description ?? '',
+      capabilities,
+      reasoningEfforts: item.reasoningEfforts
+        ? normalizeReasoningLevels(item.reasoningEfforts)
+        : capabilities.includes('reasoning')
+          ? [...DEFAULT_REASONING_LEVELS]
+          : [],
     });
     setFormOpen(true);
   };
@@ -209,7 +251,27 @@ function ModelsPanel() {
       capabilities: current.capabilities.includes(capability)
         ? current.capabilities.filter((item) => item !== capability)
         : [...current.capabilities, capability],
+      reasoningEfforts:
+        capability === 'reasoning' &&
+        !current.capabilities.includes('reasoning') &&
+        current.reasoningEfforts.length === 0
+          ? [...DEFAULT_REASONING_LEVELS]
+          : current.reasoningEfforts,
     }));
+  };
+
+  const toggleReasoningLevel = (level: ReasoningLevel) => {
+    setForm((current) => {
+      const selected = current.reasoningEfforts.includes(level);
+      return {
+        ...current,
+        reasoningEfforts: selected
+          ? current.reasoningEfforts.filter((item) => item !== level)
+          : REASONING_LEVEL_ORDER.filter((item) =>
+              item === level || current.reasoningEfforts.includes(item),
+            ),
+      };
+    });
   };
 
   const runTest = async () => {
@@ -480,6 +542,39 @@ function ModelsPanel() {
                 {t('settings.models.capabilitiesHint')}
               </small>
             </div>
+
+            {form.capabilities.includes('reasoning') && (
+              <div className="field span-2">
+                <span>{t('settings.models.reasoningLevels')}</span>
+                <div
+                  className="cap-row reasoning-level-row"
+                  role="group"
+                  aria-label={t('settings.models.reasoningLevels')}
+                >
+                  {REASONING_LEVEL_ORDER.map((level) => {
+                    const checked = form.reasoningEfforts.includes(level);
+                    return (
+                      <label
+                        key={level}
+                        className={`cap-option ${checked ? 'selected' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          aria-label={t(REASONING_LEVEL_KEYS[level])}
+                          onChange={() => toggleReasoningLevel(level)}
+                        />
+                        <span className="cap-option-check" aria-hidden="true">
+                          <Icon name="check" size={12} />
+                        </span>
+                        <span className="cap-option-label">{t(REASONING_LEVEL_KEYS[level])}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <small className="field-hint">{t('settings.models.reasoningLevelsHint')}</small>
+              </div>
+            )}
 
             <details className="advanced-panel span-2 model-advanced-panel">
               <summary>{t('settings.models.advancedSummary')}</summary>

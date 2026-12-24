@@ -4,6 +4,11 @@ import { BrandMark } from './brand-mark';
 import { Icon } from './icons';
 import { Select } from './select';
 import { useI18n, type TranslationKey } from '../lib/i18n';
+import {
+  DEFAULT_REASONING_LEVELS,
+  normalizeModelCapabilities,
+  normalizeReasoningLevels,
+} from '../lib/models';
 import { PROVIDER_PRESETS } from '../lib/providers';
 import { saveModelSecret } from '../lib/secrets';
 import { TASK_TEMPLATES } from '../lib/templates';
@@ -118,6 +123,7 @@ export function Onboarding({
       if (existing) {
         setSelectedModelId(existing.id);
       } else {
+        const capabilities = normalizeModelCapabilities(item.capabilities);
         const created = await api.createModel({
           name: `Ollama · ${item.id}`,
           providerType: 'openai_compatible',
@@ -128,7 +134,12 @@ export function Onboarding({
           maxOutputTokens: 2048,
           temperature: 0.3,
           description: '',
-          capabilities: ['tools'],
+          capabilities,
+          reasoningEfforts: item.reasoningEfforts
+            ? normalizeReasoningLevels(item.reasoningEfforts)
+            : capabilities.includes('reasoning')
+              ? [...DEFAULT_REASONING_LEVELS]
+              : [],
         });
         await refreshModels();
         setSelectedModelId(created.id);

@@ -7,6 +7,7 @@ import {
 } from '../../repositories/knowledge.js';
 import { SettingsService } from '../settings/service.js';
 import { bm25Rank } from '../../retrieval/bm25.js';
+import { tokenizeForSearch } from '../../retrieval/tokenize.js';
 import { HttpError, errorMessage } from '../../runtime/errors.js';
 import { estimateTokens, truncateToTokens } from '../../runtime/tokenizer.js';
 import { chunkText } from './chunker.js';
@@ -25,6 +26,33 @@ export type KnowledgeSearchHit = {
   score: number;
   mode?: 'bm25' | 'hybrid';
 };
+
+const QUERY_STOP_TOKENS = new Set([
+  // 中文口语里的高频二元片段，避免“可以 / 怎么 / 这个”之类的词单独触发召回。
+  '你可', '可以', '什么', '怎么', '这个', '那个', '我们', '你们', '他们',
+  '请问', '是否', '能否', '如何', '一下', '帮我', '我想', '需要', '应该',
+  '还是', '或者', '就是', '不是', '没有', '有没', '一个', '一些', '之类',
+  '的话', '可以吗', '码吗', '嘛吗',
+  // 英文常见虚词。
+  'a', 'an', 'and', 'are', 'can', 'could', 'do', 'does', 'for', 'how',
+  'i', 'is', 'of', 'or', 'please', 'the', 'to', 'what', 'with', 'you',
+]);
+const MIN_LEXICAL_COVERAGE = 0.34;
+const SEMANTIC_RELEVANCE_THRESHOLD = 0.68;
+
+function meaningfulQueryTerms(query: string): string[] {
+  return [...new Set(tokenizeForSearch(query).filter((term) => !QUERY_STOP_TOKENS.has(term)))];
+}
+
+function lexicalMatch(queryTerms: string[], text: string): { matched: number; coverage: number } {
+  if (queryTerms.length === 0) return { matched: 0, coverage: 0 };
+  const documentTokens = new Set(tokenizeForSearch(text));
+  let matched = 0;
+  for (const term of queryTerms) {
+    if (documentTokens.has(term)) matched += 1;
+  }
+  return { matched, coverage: matched / queryTerms.length };
+}
 
 export class KnowledgeService {
   private readonly repo: KnowledgeRepository;
@@ -150,8 +178,11 @@ export class KnowledgeService {
     const chunks = this.repo.listAllChunks(ids);
     if (chunks.length === 0 || !query.trim()) return [];
 
+    const queryTerms = meaningfulQueryTerms(query);
+    if (queryTerms.length === 0) return [];
+
     const docs = chunks.map((chunk) => ({ id: chunk.id, text: `${chunk.title} ${chunk.content}` }));
-    const ranked = bm25Rank(docs, query, Math.max(limit * 3, 15));
+    const ranked = bm25Rank(docs, queryTerms.join(' '), Math.max(limit * 3, 15));
     const byId = new Map(chunks.map((chunk) => [chunk.id, chunk]));
     const bm25ById = new Map(ranked.map((hit) => [hit.id, hit.score]));
     const bm25Max = Math.max(...ranked.map((hit) => hit.score), 1);
@@ -173,6 +204,8 @@ export class KnowledgeService {
       for (const hit of ranked) {
         const chunk = byId.get(hit.id);
         if (!chunk) continue;
+        const lexical = lexicalMatch(queryTerms, `${chunk.title} ${chunk.content}`);
+        if (lexical.matched === 0 || lexical.coverage < MIN_LEXICAL_COVERAGE) continue;
         results.push({
           id: chunk.id,
           documentId: chunk.documentId,
@@ -188,8 +221,12 @@ export class KnowledgeService {
 
     const hybrid: KnowledgeSearchHit[] = [];
     for (const chunk of chunks) {
+      const lexical = lexicalMatch(queryTerms, `${chunk.title} ${chunk.content}`);
+      const lexicalRelevant = lexical.matched > 0 && lexical.coverage >= MIN_LEXICAL_COVERAGE;
       const bm25Normalized = (bm25ById.get(chunk.id) ?? 0) / bm25Max;
       const vectorScore = chunk.embedding ? Math.max(0, cosineSimilarity(queryVector, chunk.embedding)) : 0;
+      const semanticRelevant = vectorScore >= SEMANTIC_RELEVANCE_THRESHOLD;
+      if (!lexicalRelevant && !semanticRelevant) continue;
       const score = (1 - weight) * bm25Normalized + weight * vectorScore;
       if (score <= 0) continue;
       hybrid.push({

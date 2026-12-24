@@ -33,3 +33,17 @@ export function groupKnowledgeSources(sources: KnowledgeSource[]): CitationGroup
     sources: [...group.sources].sort((a, b) => a.index - b.index),
   }));
 }
+
+/** 只保留回答正文里实际出现 [n] / 【n】 引用编号的来源。 */
+export function citedKnowledgeSources(sources: KnowledgeSource[], texts: string[]): KnowledgeSource[] {
+  if (sources.length === 0) return [];
+  const cited = new Set<number>();
+  for (const text of texts) {
+    for (const match of text.matchAll(/\[(\d+)\]|【(\d+)】/g)) {
+      const index = Number(match[1] ?? match[2]);
+      if (Number.isFinite(index)) cited.add(index);
+    }
+  }
+  if (cited.size === 0) return [];
+  return sources.filter((source) => cited.has(source.index));
+}

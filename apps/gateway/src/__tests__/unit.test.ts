@@ -580,3 +580,25 @@ test('Aster 品牌种子与旧配置目录兼容', () => {
   assert.equal(migratedKb.description, '这个 Aster 的使用说明');
   db.close();
 });
+
+test('数据库迁移 v15：为旧模型表补充 reasoning_efforts 列', () => {
+  const db = openDatabase(':memory:');
+  db.exec('ALTER TABLE models DROP COLUMN reasoning_efforts');
+  db.prepare('DELETE FROM schema_migrations WHERE version = 15').run();
+  assert.equal(migrate(db), 1);
+  const columns = db.prepare('PRAGMA table_info(models)').all() as Array<{ name: string }>;
+  assert.ok(columns.some((column) => column.name === 'reasoning_efforts'));
+  db.close();
+});
+
+test('数据库迁移 v16：为旧变更记录补充处理状态列', () => {
+  const db = openDatabase(':memory:');
+  db.exec('ALTER TABLE file_changes DROP COLUMN resolved_at');
+  db.exec('ALTER TABLE file_changes DROP COLUMN resolution');
+  db.prepare('DELETE FROM schema_migrations WHERE version = 16').run();
+  assert.equal(migrate(db), 1);
+  const columns = db.prepare('PRAGMA table_info(file_changes)').all() as Array<{ name: string }>;
+  assert.ok(columns.some((column) => column.name === 'resolution'));
+  assert.ok(columns.some((column) => column.name === 'resolved_at'));
+  db.close();
+});

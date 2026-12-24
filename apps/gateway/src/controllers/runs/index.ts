@@ -17,6 +17,12 @@ function describeStep(step: any): string {
       }`;
     case 'model':
       return `- **模型**：请求了 ${step.toolCount ?? 0} 个工具调用`;
+    case 'reasoning': {
+      const text = String(step.text ?? '').trim();
+      if (!text) return '- **推理过程**：无内容';
+      const clipped = text.length > 4000 ? `${text.slice(0, 4000)}…` : text;
+      return `- **推理过程**（${text.length} 字）：\n\n  ${clipped.replace(/\n/g, '\n  ')}`;
+    }
     case 'tool': {
       const files = Array.isArray(step.fileChanges) && step.fileChanges.length > 0
         ? ` · 改动 ${step.fileChanges.map((item: any) => item.path).join(', ')}`
@@ -48,6 +54,32 @@ function describeStep(step: any): string {
     default:
       return `- **${step?.type ?? 'step'}**`;
   }
+}
+
+function annotateFileChanges(
+  steps: unknown[],
+  resolution: 'accepted' | 'rolled_back',
+  resolvedAt: string,
+): unknown[] {
+  return steps.map((step) => {
+    if (!step || typeof step !== 'object') return step;
+    const record = step as Record<string, unknown>;
+    if (!Array.isArray(record.fileChanges)) return step;
+    return {
+      ...record,
+      fileChanges: record.fileChanges.map((change) =>
+        change && typeof change === 'object'
+          ? { ...(change as Record<string, unknown>), resolution, resolvedAt }
+          : change,
+      ),
+    };
+  });
+}
+
+function resolutionLabel(resolution: string | undefined): string {
+  if (resolution === 'accepted') return ' · 已接受';
+  if (resolution === 'rolled_back') return ' · 已回滚';
+  return '';
 }
 
 export class RunController {
@@ -113,7 +145,9 @@ export class RunController {
     if (changes.length > 0) {
       lines.push('', '## 变更文件', '');
       for (const change of changes) {
-        lines.push(`- ${change.changeType} \`${change.path}\`（+${change.added} / -${change.removed}）`);
+        lines.push(
+          `- ${change.changeType} \`${change.path}\`（+${change.added} / -${change.removed}）${resolutionLabel(change.resolution)}`,
+        );
       }
       for (const change of changes) {
         lines.push('', `### ${change.path}`, '', '```diff', change.diff.slice(0, 8000), '```');
@@ -129,6 +163,19 @@ export class RunController {
     const parsed = replayRunSchema.safeParse(ctx.request.body ?? undefined);
     if (!parsed.success) ctx.throw(400, parsed.error.message);
     ctx.body = await replayRun(getDb(), ctx.params.id, parsed.data ?? {});
+  }
+
+  /** POST /api/runs/:id/accept —— 接受本次运行的文件改动并关闭待确认状态 */
+  async accept(ctx: Context) {
+    const run = this.repository.findById(ctx.params.id);
+    if (!run) ctx.throw(404, '运行记录不存在');
+    const changes = this.fileChanges.listByRun(run.id);
+    const resolvedAt = new Date().toISOString();
+    this.fileChanges.resolveRun(run.id, 'accepted');
+    this.repository.update(run.id, {
+      steps: annotateFileChanges(run.steps, 'accepted', resolvedAt),
+    });
+    ctx.body = { ok: true, accepted: changes.length };
   }
 
   /** POST /api/runs/:id/rollback —— 把本次运行改动过的文件恢复到运行前 */
@@ -155,6 +202,11 @@ export class RunController {
       ctx.throw(500, `回滚失败：${errorMessage(error)}`);
       return;
     }
+    const resolvedAt = new Date().toISOString();
+    this.fileChanges.resolveRun(run.id, 'rolled_back');
+    this.repository.update(run.id, {
+      steps: annotateFileChanges(run.steps, 'rolled_back', resolvedAt),
+    });
     ctx.body = { ok: true, restored };
   }
 }

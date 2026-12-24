@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { HarnessDb } from '@aster/db';
+import type { ReasoningEffort } from '@aster/contracts';
 
 export type ConversationRow = {
   id: string;
@@ -15,7 +16,7 @@ export type ConversationRow = {
   memoryMode: 'auto' | 'off';
   knowledgeBaseIds: string[] | null;
   contextWindowOverride: number | null;
-  reasoningEffort: 'auto' | 'none' | 'low' | 'medium' | 'high';
+  reasoningEffort: ReasoningEffort;
   allowMemoryToCloud: boolean;
   allowKnowledgeToCloud: boolean;
   createdAt: string;
@@ -60,7 +61,9 @@ function parseKnowledgeBases(raw: string | null): string[] | null {
 }
 
 function parseReasoningEffort(raw: string | null): ConversationRow['reasoningEffort'] {
-  return raw === 'none' || raw === 'low' || raw === 'medium' || raw === 'high' ? raw : 'auto';
+  return raw === 'none' || raw === 'on' || raw === 'low' || raw === 'medium' || raw === 'high'
+    ? raw
+    : 'auto';
 }
 
 function mapConversation(row: RawConversation): ConversationRow {

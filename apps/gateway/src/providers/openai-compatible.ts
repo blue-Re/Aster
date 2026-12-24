@@ -44,6 +44,14 @@ function readUsage(raw: unknown): ProviderUsage | undefined {
   return usage.promptTokens !== undefined || usage.completionTokens !== undefined ? usage : undefined;
 }
 
+function readReasoning(raw: Record<string, unknown>): string {
+  for (const key of ['reasoning', 'reasoning_content']) {
+    const value = raw[key];
+    if (typeof value === 'string' && value.length > 0) return value;
+  }
+  return '';
+}
+
 function normalizeToolCalls(raw: unknown): ToolCallPayload[] {
   if (!Array.isArray(raw)) return [];
   const calls: ToolCallPayload[] = [];
@@ -187,7 +195,9 @@ export class OpenAICompatibleProvider implements ChatProvider {
     if (typeof request.temperature === 'number') body.temperature = request.temperature;
     if (typeof request.maxTokens === 'number' && request.maxTokens > 0) body.max_tokens = request.maxTokens;
     if (request.reasoningEffort && request.reasoningEffort !== 'auto') {
-      body.reasoning_effort = request.reasoningEffort;
+      // Ollama 等布尔型 thinking 模型通过兼容层把 low/medium/high 映射为开启；
+      // 应用内的 on 是布尔开关的语义，这里映射到 high，避免发送非标准字面量 "on"。
+      body.reasoning_effort = request.reasoningEffort === 'on' ? 'high' : request.reasoningEffort;
     }
     if (request.tools && request.tools.length > 0) body.tools = request.tools;
     return body;
@@ -195,10 +205,10 @@ export class OpenAICompatibleProvider implements ChatProvider {
 
   async *stream(request: ProviderRequest, signal?: AbortSignal): AsyncGenerator<ProviderStreamEvent> {
     for (let attempt = 0; ; attempt += 1) {
-      let emittedText = false;
+      let emittedOutput = false;
       try {
         for await (const event of this.streamOnce(request, signal)) {
-          if (event.type === 'text') emittedText = true;
+          if (event.type === 'text' || event.type === 'reasoning') emittedOutput = true;
           yield event;
         }
         return;
@@ -207,7 +217,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
         const retryable =
           error instanceof ProviderError &&
           error.retryable &&
-          !emittedText &&
+          !emittedOutput &&
           attempt < RETRY_DELAYS_MS.length;
         if (!retryable) throw error;
         const wait = Math.min(5_000, Math.max(RETRY_DELAYS_MS[attempt], error.retryAfterMs ?? 0));
@@ -284,10 +294,13 @@ export class OpenAICompatibleProvider implements ChatProvider {
         }
         const message = json.choices[0]?.message ?? {};
         const content = typeof message.content === 'string' ? message.content : '';
+        const reasoning = readReasoning(message);
+        if (reasoning) yield { type: 'reasoning', text: reasoning };
         if (content) yield { type: 'text', text: content };
         yield {
           type: 'done',
           content,
+          reasoning,
           toolCalls: normalizeToolCalls(message.tool_calls),
           finishReason: json?.choices?.[0]?.finish_reason,
           usage: readUsage(json?.usage),
@@ -301,12 +314,15 @@ export class OpenAICompatibleProvider implements ChatProvider {
       const decoder = new TextDecoder();
       let buffer = '';
       let content = '';
+      let reasoning = '';
       let finishReason: string | undefined;
       let usage: ProviderUsage | undefined;
       let sawDone = false;
       const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
 
-      const handleEvent = (rawEvent: string): void => {
+      const handleEvent = (rawEvent: string): { reasoningDelta: string; textDelta: string } => {
+        let reasoningDelta = '';
+        let textDelta = '';
         for (const line of rawEvent.split('\n')) {
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) continue;
@@ -336,9 +352,14 @@ export class OpenAICompatibleProvider implements ChatProvider {
           if (!choice) continue;
           if (choice.finish_reason) finishReason = choice.finish_reason;
           const delta = choice.delta ?? {};
+          const reasoningPart = readReasoning(delta);
+          if (reasoningPart) {
+            reasoning += reasoningPart;
+            reasoningDelta += reasoningPart;
+          }
           if (typeof delta.content === 'string' && delta.content.length > 0) {
             content += delta.content;
-            // 注意：这里通过返回值让外层 yield，见下方 pending 机制
+            textDelta += delta.content;
           }
           for (const tc of delta.tool_calls ?? []) {
             const index = typeof tc.index === 'number' ? tc.index : 0;
@@ -349,6 +370,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
             toolCalls.set(index, acc);
           }
         }
+        return { reasoningDelta, textDelta };
       };
 
       // 为了在 handleEvent 内 yield 文本增量，改成逐事件处理的内联循环
@@ -367,9 +389,9 @@ export class OpenAICompatibleProvider implements ChatProvider {
         if (readResult.done) {
           const tail = (buffer + decoder.decode()).trim();
           if (tail) {
-            const before = content.length;
-            handleEvent(tail);
-            if (content.length > before) yield { type: 'text', text: content.slice(before) };
+            const delta = handleEvent(tail);
+            if (delta.reasoningDelta) yield { type: 'reasoning', text: delta.reasoningDelta };
+            if (delta.textDelta) yield { type: 'text', text: delta.textDelta };
           }
           break;
         }
@@ -383,11 +405,9 @@ export class OpenAICompatibleProvider implements ChatProvider {
           buffer = buffer.slice(boundary + 2);
           boundary = buffer.indexOf('\n\n');
 
-          const before = content.length;
-          handleEvent(rawEvent);
-          if (content.length > before) {
-            yield { type: 'text', text: content.slice(before) };
-          }
+          const delta = handleEvent(rawEvent);
+          if (delta.reasoningDelta) yield { type: 'reasoning', text: delta.reasoningDelta };
+          if (delta.textDelta) yield { type: 'text', text: delta.textDelta };
           if (sawDone) break;
         }
       }
@@ -410,7 +430,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
         }))
         .filter((call) => call.function.name);
 
-      yield { type: 'done', content, toolCalls: calls, finishReason, usage };
+      yield { type: 'done', content, reasoning, toolCalls: calls, finishReason, usage };
     } finally {
       if (idleTimer) clearTimeout(idleTimer);
       signal?.removeEventListener('abort', onExternalAbort);

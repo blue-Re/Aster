@@ -83,9 +83,78 @@ test('reasoning_effort：显式强度透传，auto / 未设置时不发送', asy
     for await (const _event of provider.stream({ ...baseRequest, reasoningEffort: 'high' })) {
       // consume
     }
+    for await (const _event of provider.stream({ ...baseRequest, reasoningEffort: 'on' })) {
+      // consume
+    }
     assert.equal('reasoning_effort' in fake.requests[0].body, false, '默认应省略 reasoning_effort');
     assert.equal('reasoning_effort' in fake.requests[1].body, false, 'auto 应省略 reasoning_effort');
     assert.equal(fake.requests[2].body.reasoning_effort, 'high', '显式强度应透传');
+    assert.equal(
+      fake.requests[3].body.reasoning_effort,
+      'high',
+      '布尔开关档位 on 应映射为兼容的 high，开启 thinking',
+    );
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('推理输出：流式 reasoning 分片与最终正文分离', async () => {
+  const fake = new FakeModelServer(() => ({
+    kind: 'reply',
+    reasoning: '先分析问题，再给出答案。',
+    reasoningField: 'reasoning',
+    text: '最终答案是 2。',
+  }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const events = [];
+    for await (const event of provider.stream(baseRequest)) events.push(event);
+    const reasoning = events
+      .filter((event) => event.type === 'reasoning')
+      .map((event: any) => event.text)
+      .join('');
+    const text = events
+      .filter((event) => event.type === 'text')
+      .map((event: any) => event.text)
+      .join('');
+    assert.equal(reasoning, '先分析问题，再给出答案。');
+    assert.equal(text, '最终答案是 2。');
+    const done: any = events[events.length - 1];
+    assert.equal(done.reasoning, '先分析问题，再给出答案。');
+    assert.equal(done.content, '最终答案是 2。');
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('推理输出：非流式 JSON 兼容 reasoning_content 字段', async () => {
+  const fake = new FakeModelServer(() => ({
+    kind: 'json',
+    reasoning: '来自本地模型的思考。',
+    reasoningField: 'reasoning_content',
+    content: '正文回答',
+  }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    const events = [];
+    for await (const event of provider.stream(baseRequest)) events.push(event);
+    assert.equal(
+      events
+        .filter((event) => event.type === 'reasoning')
+        .map((event: any) => event.text)
+        .join(''),
+      '来自本地模型的思考。',
+    );
+    assert.equal(
+      events
+        .filter((event) => event.type === 'text')
+        .map((event: any) => event.text)
+        .join(''),
+      '正文回答',
+    );
   } finally {
     await fake.stop();
   }

@@ -1,5 +1,5 @@
 import type { HarnessDb } from '@aster/db';
-import type { UsageInfo } from '@aster/contracts';
+import type { ReasoningEffort, UsageInfo } from '@aster/contracts';
 import type { AgentRow } from '../../repositories/agents.js';
 import type { ModelRow } from '../../repositories/models.js';
 import { RunRepository } from '../../repositories/runs.js';
@@ -78,6 +78,7 @@ export type RunSubagentTasksInput = {
   dataDir: string;
   skills: SkillContext[];
   tasks: SubagentTaskInput[];
+  reasoningEffort?: ReasoningEffort;
   signal?: AbortSignal;
 };
 
@@ -149,6 +150,7 @@ export async function runSubagentTasks(input: RunSubagentTasksInput): Promise<Su
           throw abortErr;
         }
         let stepContent = '';
+        let stepReasoning = '';
         let calls: ToolCallPayload[] = [];
         let stepUsage: UsageInfo | undefined;
         for await (const event of provider.stream(
@@ -158,10 +160,13 @@ export async function runSubagentTasks(input: RunSubagentTasksInput): Promise<Su
             tools: providerTools.length > 0 ? providerTools : undefined,
             temperature: input.model.temperature,
             maxTokens: Math.min(input.model.maxOutputTokens, 4096),
+            ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
           },
           input.signal,
         )) {
-          if (event.type === 'text') {
+          if (event.type === 'reasoning') {
+            stepReasoning += event.text;
+          } else if (event.type === 'text') {
             stepContent += event.text;
             streamed += event.text;
           } else {
@@ -170,9 +175,18 @@ export async function runSubagentTasks(input: RunSubagentTasksInput): Promise<Su
             stepUsage = event.usage;
           }
         }
+        const reasoningText = stepReasoning.trim();
+        if (reasoningText) {
+          steps.push({
+            type: 'reasoning',
+            step: stepIndex + 1,
+            text: reasoningText,
+            chars: reasoningText.length,
+          });
+        }
         if (stepUsage) usage = addUsage(usage, stepUsage);
         if (calls.length === 0) {
-          finalText = stepContent.trim();
+          finalText = stepContent.trim() || (reasoningText ? '子任务只返回了推理过程，没有生成最终结论。' : '');
           finished = true;
           break;
         }

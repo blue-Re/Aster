@@ -319,6 +319,8 @@ export const api = {
     ),
   answerQuestion: (runId: string, questionId: string, answer: string) =>
     request<{ ok: boolean }>(`/runs/${runId}/questions/${questionId}`, json('POST', { answer })),
+  acceptRun: (runId: string) =>
+    request<{ ok: boolean; accepted: number }>(`/runs/${runId}/accept`, json('POST')),
   rollbackRun: (runId: string) =>
     request<{ ok: boolean; restored: string[] }>(`/runs/${runId}/rollback`, json('POST')),
   exportRun: (runId: string, format: 'markdown' | 'json' = 'markdown', onProgress?: (progress: DownloadProgress) => void) =>

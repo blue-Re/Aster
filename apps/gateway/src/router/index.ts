@@ -80,6 +80,7 @@ export function createRouter() {
   router.get('/runs/:id', (ctx) => runs.get(ctx));
   router.post('/runs/:id/cancel', (ctx) => runs.cancel(ctx));
   router.get('/runs/:id/export', (ctx) => runs.exportTrace(ctx));
+  router.post('/runs/:id/accept', (ctx) => runs.accept(ctx));
   router.post('/runs/:id/rollback', (ctx) => runs.rollback(ctx));
   router.post('/runs/:id/replay', (ctx) => runs.replay(ctx));
   router.post('/runs/:id/approvals/:approvalId', (ctx) => approvals.decide(ctx));

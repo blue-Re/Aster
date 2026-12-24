@@ -36,7 +36,7 @@ export type ProviderRequest = {
   tools?: ProviderTool[];
   temperature?: number;
   maxTokens?: number;
-  /** OpenAI-compatible reasoning_effort；undefined 时不发送该字段 */
+  /** 模型声明的推理档位；undefined / auto 时不发送控制字段 */
   reasoningEffort?: ReasoningEffort;
 };
 
@@ -46,10 +46,12 @@ export type ProviderUsage = {
 };
 
 export type ProviderStreamEvent =
+  | { type: 'reasoning'; text: string }
   | { type: 'text'; text: string }
   | {
       type: 'done';
       content: string;
+      reasoning?: string;
       toolCalls: ToolCallPayload[];
       finishReason?: string;
       usage?: ProviderUsage;

@@ -498,6 +498,15 @@ test('工作区 E2E：读→改→跑→审批→diff→回滚', async () => {
   assert.equal(rollback.status, 200);
   assert.deepEqual(rollback.body.restored, ['app.txt']);
   assert.equal(readFileSync(join(wsRoot, 'app.txt'), 'utf8'), 'header\nthis is a bug\nfooter\n');
+  const rolledBackRun = await api(`/api/runs/${runId}`);
+  const rolledBackEdit = rolledBackRun.body.steps.find(
+    (step: any) => step.type === 'tool' && step.name === 'edit_file',
+  );
+  assert.equal(
+    rolledBackEdit.fileChanges[0].resolution,
+    'rolled_back',
+    '回滚后变更记录应被持久化标记为已回滚',
+  );
 });
 
 test('审批拒绝：不产生改动，模型继续', async () => {
@@ -837,6 +846,20 @@ test('编码闭环 E2E：inspect_project → write_file → run_command → git_
   const run = detail.body.runs.find((item: any) => item.id === runId);
   const stepNames = run.steps.filter((step: any) => step.type === 'tool').map((step: any) => step.name);
   assert.deepEqual(stepNames, ['inspect_project', 'write_file', 'run_command', 'git_diff']);
+
+  const accepted = await api(`/api/runs/${runId}/accept`, { method: 'POST' });
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.body.accepted, 1);
+  assert.match(readFileSync(calcPath, 'utf8'), /export function add/);
+  const acceptedRun = await api(`/api/runs/${runId}`);
+  const acceptedWrite = acceptedRun.body.steps.find(
+    (step: any) => step.type === 'tool' && step.name === 'write_file',
+  );
+  assert.equal(
+    acceptedWrite.fileChanges[0].resolution,
+    'accepted',
+    '接受后变更记录应被持久化标记为已接受',
+  );
 
   const rollback = await api(`/api/runs/${runId}/rollback`, { method: 'POST' });
   assert.equal(rollback.status, 200);

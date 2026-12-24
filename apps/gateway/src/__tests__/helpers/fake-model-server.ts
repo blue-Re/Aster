@@ -3,17 +3,33 @@ import http from 'node:http';
 export type FakeUsage = { prompt_tokens?: number; completion_tokens?: number };
 
 export type Intent =
-  | { kind: 'reply'; text: string; chunkSize?: number; delayMs?: number; usage?: FakeUsage }
+  | {
+      kind: 'reply';
+      text: string;
+      reasoning?: string;
+      reasoningField?: 'reasoning' | 'reasoning_content';
+      chunkSize?: number;
+      delayMs?: number;
+      usage?: FakeUsage;
+    }
   | {
       kind: 'tool';
       calls: Array<{ id: string; name: string; arguments: string }>;
       text?: string;
+      reasoning?: string;
+      reasoningField?: 'reasoning' | 'reasoning_content';
       usage?: FakeUsage;
     }
   | { kind: 'error'; status: number; message: string }
   | { kind: 'raw_sse'; chunks: string[] }
   /** 以非流式 JSON 返回（complete() 调用，或模拟忽略 stream 参数的服务） */
-  | { kind: 'json'; content: string; usage?: FakeUsage };
+  | {
+      kind: 'json';
+      content: string;
+      reasoning?: string;
+      reasoningField?: 'reasoning' | 'reasoning_content';
+      usage?: FakeUsage;
+    };
 
 export type RecordedRequest = {
   body: any;
@@ -140,6 +156,14 @@ export class FakeModelServer {
     if (intent.kind === 'json' || !wantsStream) {
       const content =
         intent.kind === 'json' ? intent.content : intent.kind === 'reply' ? intent.text : (intent.text ?? '');
+      const reasoning =
+        intent.kind === 'json' || intent.kind === 'reply' || intent.kind === 'tool'
+          ? intent.reasoning
+          : undefined;
+      const reasoningField =
+        intent.kind === 'json' || intent.kind === 'reply' || intent.kind === 'tool'
+          ? intent.reasoningField ?? 'reasoning'
+          : 'reasoning';
       const usage = intent.usage;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
@@ -147,7 +171,17 @@ export class FakeModelServer {
           id: `fake-${index}`,
           object: 'chat.completion',
           model: body.model ?? 'fake',
-          choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: 'assistant',
+                content,
+                ...(reasoning ? { [reasoningField]: reasoning } : {}),
+              },
+              finish_reason: 'stop',
+            },
+          ],
           usage: usage ?? { prompt_tokens: 10, completion_tokens: 5 },
         }),
       );
@@ -172,6 +206,12 @@ export class FakeModelServer {
     };
 
     if (intent.kind === 'reply') {
+      if (intent.reasoning) {
+        const reasoningField = intent.reasoningField ?? 'reasoning';
+        for (const part of splitText(intent.reasoning, 4)) {
+          deltaChunk({ [reasoningField]: part });
+        }
+      }
       const size = intent.chunkSize ?? 6;
       for (const part of splitText(intent.text, size)) {
         if (intent.delayMs) await sleep(intent.delayMs);
@@ -180,6 +220,12 @@ export class FakeModelServer {
       deltaChunk({}, 'stop');
       send({ id: `fake-${index}`, choices: [], usage: intent.usage ?? { prompt_tokens: 10, completion_tokens: 5 } });
     } else if (intent.kind === 'tool') {
+      if (intent.reasoning) {
+        const reasoningField = intent.reasoningField ?? 'reasoning';
+        for (const part of splitText(intent.reasoning, 4)) {
+          deltaChunk({ [reasoningField]: part });
+        }
+      }
       if (intent.text) {
         for (const part of splitText(intent.text, 4)) deltaChunk({ content: part });
       }

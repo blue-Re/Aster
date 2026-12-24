@@ -4,12 +4,17 @@ import {
   modelProbeSchema,
   modelSecretSchema,
   updateModelSchema,
+  type ReasoningLevel,
 } from '@aster/contracts';
 import { config } from '../../config/index.js';
 import { getDb } from '../../db.js';
 import { ModelRepository } from '../../repositories/models.js';
 import { errorMessage } from '../../runtime/errors.js';
 import { normalizeBaseUrl, providerErrorFromResponse } from '../../providers/openai-compatible.js';
+import {
+  mapOllamaCapabilities,
+  normalizeOllamaReasoningEfforts,
+} from '../../providers/ollama.js';
 import {
   deleteModelSecret,
   getModelSecret,
@@ -22,6 +27,7 @@ export type DiscoveredModel = {
   size?: number;
   capabilities?: string[];
   contextWindow?: number;
+  reasoningEfforts?: ReasoningLevel[];
 };
 
 async function discoverOllamaModels(): Promise<{ reachable: boolean; items: DiscoveredModel[] }> {
@@ -40,6 +46,8 @@ async function discoverOllamaModels(): Promise<{ reachable: boolean; items: Disc
       .filter((model) => typeof model?.name === 'string' && model.name)
       .map(async (model): Promise<DiscoveredModel> => {
         let contextWindow: number | undefined;
+        let showCapabilities: unknown[] = [];
+        let thinkingMetadata: unknown;
         try {
           const show = await fetch(`${config.ollamaBaseUrl}/api/show`, {
             method: 'POST',
@@ -49,6 +57,8 @@ async function discoverOllamaModels(): Promise<{ reachable: boolean; items: Disc
           });
           if (show.ok) {
             const info = (await show.json()) as any;
+            if (Array.isArray(info?.capabilities)) showCapabilities = info.capabilities;
+            thinkingMetadata = info?.thinking;
             const modelInfo = info?.model_info ?? {};
             for (const [key, value] of Object.entries(modelInfo)) {
               if (key.endsWith('.context_length') && typeof value === 'number' && value >= 1024) {
@@ -60,11 +70,18 @@ async function discoverOllamaModels(): Promise<{ reachable: boolean; items: Disc
         } catch {
           // 拿不到上下文长度就留空
         }
+        const rawCapabilities = [
+          ...(Array.isArray(model.capabilities) ? model.capabilities : []),
+          ...showCapabilities,
+        ];
+        const capabilities = mapOllamaCapabilities(rawCapabilities, thinkingMetadata);
+        const reasoningEfforts = normalizeOllamaReasoningEfforts(thinkingMetadata, rawCapabilities);
         return {
           id: model.name,
           size: typeof model.size === 'number' ? model.size : undefined,
-          capabilities: Array.isArray(model.capabilities) ? model.capabilities : [],
+          capabilities,
           contextWindow,
+          ...(capabilities.includes('reasoning') ? { reasoningEfforts } : {}),
         };
       }),
   );
