@@ -6,20 +6,22 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "vite build",
-    "test": "tsx --test test/inline.test.ts",
+    "test": "tsx --test test/*.test.ts",
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@agent-harness/contracts": "workspace:*",
     "@vitejs/plugin-react": "5.2.0",
+    "i18next": "27.2.16",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-i18next": "18.0.4",
     "react-router-dom": "7.18.8"
   },
   "devDependencies": {
+    "@types/node": "24.19.5",
     "@types/react": "19.2.13",
     "@types/react-dom": "19.2.3",
-    "@types/node": "24.19.5",
     "typescript": "5.9.3",
     "vite": "7.3.8"
   }

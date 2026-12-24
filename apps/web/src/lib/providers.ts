@@ -1,59 +1,61 @@
+import type { TranslationKey } from './i18n';
+
 export type ProviderPreset = {
   id: string;
-  label: string;
+  labelKey: TranslationKey;
   baseUrl: string;
   apiKeyEnv: string;
-  modelHint: string;
+  modelHintKey: TranslationKey;
 };
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: 'deepseek',
-    label: 'DeepSeek',
+    labelKey: 'providers.deepseek.name',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKeyEnv: 'DEEPSEEK_API_KEY',
-    modelHint: 'deepseek-chat',
+    modelHintKey: 'providers.deepseek.modelHint',
   },
   {
     id: 'openai',
-    label: 'OpenAI',
+    labelKey: 'providers.openai.name',
     baseUrl: 'https://api.openai.com/v1',
     apiKeyEnv: 'OPENAI_API_KEY',
-    modelHint: '以服务商文档为准',
+    modelHintKey: 'providers.openaiHint',
   },
   {
     id: 'openrouter',
-    label: 'OpenRouter',
+    labelKey: 'providers.openrouter.name',
     baseUrl: 'https://openrouter.ai/api/v1',
     apiKeyEnv: 'OPENROUTER_API_KEY',
-    modelHint: 'provider/model-name',
+    modelHintKey: 'providers.openrouter.modelHint',
   },
   {
     id: 'siliconflow',
-    label: '硅基流动 SiliconFlow',
+    labelKey: 'providers.siliconflow.name',
     baseUrl: 'https://api.siliconflow.cn/v1',
     apiKeyEnv: 'SILICONFLOW_API_KEY',
-    modelHint: 'deepseek-ai/DeepSeek-V3',
+    modelHintKey: 'providers.siliconflow.modelHint',
   },
   {
     id: 'dashscope',
-    label: '通义千问 DashScope（兼容模式）',
+    labelKey: 'providers.dashscope.name',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     apiKeyEnv: 'DASHSCOPE_API_KEY',
-    modelHint: 'qwen-plus',
+    modelHintKey: 'providers.dashscope.modelHint',
   },
   {
     id: 'ollama',
-    label: '本机 Ollama',
+    labelKey: 'providers.ollama.name',
     baseUrl: 'http://127.0.0.1:11434/v1',
     apiKeyEnv: '',
-    modelHint: 'qwen2.5:3b',
+    modelHintKey: 'providers.ollama.modelHint',
   },
   {
     id: 'custom',
-    label: '自定义（OpenAI-compatible）',
+    labelKey: 'providers.custom.name',
     baseUrl: '',
     apiKeyEnv: '',
-    modelHint: '模型名称',
+    modelHintKey: 'providers.custom.modelHint',
   },
 ];

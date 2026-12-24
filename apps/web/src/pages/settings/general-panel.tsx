@@ -1,18 +1,29 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
-import { useI18n, type Lang } from '../../lib/i18n';
+import { localeFor, useI18n, type Lang, type TranslationKey } from '../../lib/i18n';
 import { getThemePref, setThemePref, type ThemePref } from '../../lib/theme';
 import { useAppData } from '../../state/app';
 import type { DiagnosticsSnapshot, UpdateState } from '../../types';
 
 const FEEDBACK_URL = 'https://github.com/glass-harness/glass-harness/issues';
 
-function formatTime(iso: string | null | undefined): string {
+const UPDATE_STATUS_KEYS: Record<UpdateState['status'], TranslationKey> = {
+  idle: 'general.updateStatus.idle',
+  checking: 'general.updateStatus.checking',
+  available: 'general.updateStatus.available',
+  'up-to-date': 'general.updateStatus.up-to-date',
+  downloading: 'general.updateStatus.downloading',
+  downloaded: 'general.updateStatus.downloaded',
+  error: 'general.updateStatus.error',
+  unsupported: 'general.updateStatus.unsupported',
+};
+
+function formatTime(iso: string | null | undefined, locale: string): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString([], { hour12: false });
+  return date.toLocaleString(locale, { hour12: false });
 }
 
 export function GeneralPanel() {
@@ -71,7 +82,7 @@ export function GeneralPanel() {
     try {
       setUpdate(await runtime.updater.check());
     } catch (reason: any) {
-      setUpdateError(reason?.message ?? '检查更新失败');
+      setUpdateError(reason?.message ?? t('general.checkUpdateFailed'));
     } finally {
       setBusy('');
     }
@@ -84,7 +95,7 @@ export function GeneralPanel() {
     try {
       setUpdate(await runtime.updater.download());
     } catch (reason: any) {
-      setUpdateError(reason?.message ?? '下载更新失败');
+      setUpdateError(reason?.message ?? t('general.downloadUpdateFailed'));
     } finally {
       setBusy('');
     }
@@ -96,9 +107,9 @@ export function GeneralPanel() {
     setUpdateError('');
     try {
       const result = await runtime.updater.install();
-      if (!result.ok) setUpdateError(result.error ?? '无法安装更新');
+      if (!result.ok) setUpdateError(result.error ?? t('general.installUpdateFailed'));
     } catch (reason: any) {
-      setUpdateError(reason?.message ?? '无法安装更新');
+      setUpdateError(reason?.message ?? t('general.installUpdateFailed'));
     } finally {
       setBusy('');
     }
@@ -116,14 +127,24 @@ export function GeneralPanel() {
 
   const diagnosticsText = diagnostics
     ? [
-        `Glass Harness v${diagnostics.appVersion} (Electron ${diagnostics.electron}, Chrome ${diagnostics.chrome}, Node ${diagnostics.node})`,
-        `platform: ${diagnostics.platform}/${diagnostics.arch} · packaged: ${diagnostics.packaged}`,
-        `startup: ${diagnostics.startupMs ?? '—'} ms · memory: ${diagnostics.memoryMB} MB · uptime: ${diagnostics.uptimeSeconds}s`,
-        `gateway: ${health?.status ?? 'unknown'} · ${health?.storage?.file ?? '—'}`,
-        `userData: ${diagnostics.userDataDir}`,
-        `logs: ${diagnostics.logsDir}`,
+        t('general.versionLine', {
+          app: diagnostics.appVersion,
+          electron: diagnostics.electron,
+          chrome: diagnostics.chrome,
+          node: diagnostics.node,
+        }),
+        t('general.diag.platform', { value: `${diagnostics.platform}/${diagnostics.arch}` }),
+        t('general.diag.packaged', { value: String(diagnostics.packaged) }),
+        t('general.diag.runtime', {
+          startup: diagnostics.startupMs ?? '—',
+          memory: diagnostics.memoryMB,
+          uptime: diagnostics.uptimeSeconds,
+        }),
+        t('general.diag.gateway', { status: health?.status ?? 'unknown', file: health?.storage?.file ?? '—' }),
+        t('general.diag.userData', { path: diagnostics.userDataDir }),
+        t('general.diag.logs', { path: diagnostics.logsDir }),
       ].join('\n')
-    : `Glass Harness v${health?.version ?? '—'} (browser) · ${navigator.userAgent}`;
+    : t('general.diag.browser', { version: health?.version ?? '—', userAgent: navigator.userAgent });
 
   const copyDiagnostics = async () => {
     try {
@@ -201,7 +222,7 @@ export function GeneralPanel() {
           <div className="update-box">
             <div className="update-row">
               <span className={`status-pill ${update?.status === 'error' ? 'error' : update?.status === 'downloaded' || update?.status === 'up-to-date' ? 'connected' : 'unknown'}`}>
-                {update?.status ?? 'idle'}
+                {t(UPDATE_STATUS_KEYS[update?.status ?? 'idle'])}
               </span>
               <span className="update-message">{statusMessage || (update?.status === 'idle' ? '—' : '')}</span>
               <div className="row-actions">
@@ -231,7 +252,7 @@ export function GeneralPanel() {
                 <pre className="template-preview">{update.releaseNotes}</pre>
               </details>
             )}
-            {update?.updatedAt && <div className="row-sub">最近检查：{formatTime(update.updatedAt)}</div>}
+            {update?.updatedAt && <div className="row-sub">{t('general.lastChecked', { time: formatTime(update.updatedAt, localeFor(lang)) })}</div>}
           </div>
         ) : (
           <div className="empty-state compact">{t('general.webUpdateNote')}</div>
@@ -240,7 +261,7 @@ export function GeneralPanel() {
 
       <section className="panel-card">
         <details className="advanced-panel settings-support-details">
-          <summary>诊断与支持（遇到问题时展开）</summary>
+          <summary>{t('general.diagnosticsSupport')}</summary>
           <p className="panel-sub panel-sub-block">{t('general.diagnosticsHint')}</p>
           <div className="form-actions">
             <button className="btn btn-ghost btn-sm" onClick={() => void copyDiagnostics()}>

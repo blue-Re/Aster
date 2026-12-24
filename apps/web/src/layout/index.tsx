@@ -4,7 +4,7 @@ import { api } from '../api';
 import { CommandPalette, type PaletteAction } from '../components/command-palette';
 import { Icon } from '../components/icons';
 import { Onboarding } from '../components/onboarding';
-import { useI18n } from '../lib/i18n';
+import { localeFor, useI18n, type TranslationKey } from '../lib/i18n';
 import { useAppData } from '../state/app';
 import { getPref, setPref } from '../state/prefs';
 import type { Conversation } from '../types';
@@ -12,6 +12,14 @@ import type { Conversation } from '../types';
 type GroupKey = 'pinned' | 'today' | 'yesterday' | 'week' | 'older';
 
 const GROUP_ORDER: GroupKey[] = ['pinned', 'today', 'yesterday', 'week', 'older'];
+
+const GROUP_LABEL_KEYS: Record<GroupKey, TranslationKey> = {
+  pinned: 'nav.pinned',
+  today: 'nav.today',
+  yesterday: 'nav.yesterday',
+  week: 'nav.week',
+  older: 'nav.older',
+};
 
 function dayStart(time: number): number {
   const date = new Date(time);
@@ -29,19 +37,19 @@ function groupOf(iso: string): Exclude<GroupKey, 'pinned'> {
   return 'older';
 }
 
-function shortTime(iso: string): string {
+function shortTime(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   const now = new Date();
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   }
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }
 
 export function AppLayout() {
   const { conversations, ready, refreshConversations } = useAppData();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -120,7 +128,7 @@ export function AppLayout() {
     }
     return GROUP_ORDER.filter((key) => buckets[key].length > 0).map((key) => ({
       key,
-      label: t(`nav.${key}`),
+      label: t(GROUP_LABEL_KEYS[key]),
       items: buckets[key],
     }));
   }, [activeConversations, t]);
@@ -132,19 +140,19 @@ export function AppLayout() {
       await refreshConversations();
       if (patch.archived && id === activeId) navigate('/chat');
     } catch (reason: any) {
-      setActionError(reason?.message ?? '操作失败');
+      setActionError(reason?.message ?? t('nav.actionFailed'));
     }
   };
 
   const deleteConversation = async (item: Conversation) => {
-    if (!window.confirm(`删除对话「${item.title}」及其全部消息？`)) return;
+    if (!window.confirm(t('nav.deleteConversationConfirm', { title: item.title }))) return;
     setActionError('');
     try {
       await api.deleteConversation(item.id);
       await refreshConversations();
       if (item.id === activeId) navigate('/chat');
     } catch (reason: any) {
-      setActionError(reason?.message ?? '删除失败');
+      setActionError(reason?.message ?? t('nav.deleteFailed'));
     }
   };
 
@@ -204,14 +212,14 @@ export function AppLayout() {
 
   const paletteActions: PaletteAction[] = [
     { id: 'new-chat', label: t('nav.newChat'), hint: '⌘⇧O', run: openNewChat },
-    { id: 'focus-input', label: '聚焦输入框', run: focusComposer },
+    { id: 'focus-input', label: t('nav.focusComposer'), run: focusComposer },
     { id: 'search', label: t('nav.searchLabel'), run: focusSearch },
     { id: 'knowledge', label: t('nav.knowledge'), run: () => navigate('/library?tab=knowledge') },
     { id: 'memory', label: t('nav.memory'), run: () => navigate('/library?tab=memory') },
-    { id: 'settings', label: '打开 设置', run: () => navigate('/settings') },
-    { id: 'models', label: '设置 · 模型', run: () => navigate('/settings?tab=models') },
-    { id: 'agents', label: '设置 · 助手', run: () => navigate('/settings?tab=agents') },
-    { id: 'data', label: '设置 · 数据与备份', run: () => navigate('/settings?tab=data') },
+    { id: 'settings', label: t('nav.openSettings'), run: () => navigate('/settings') },
+    { id: 'models', label: t('nav.settingsModels'), run: () => navigate('/settings?tab=models') },
+    { id: 'agents', label: t('nav.settingsAgents'), run: () => navigate('/settings?tab=agents') },
+    { id: 'data', label: t('nav.settingsData'), run: () => navigate('/settings?tab=data') },
   ];
 
   const renderItem = (item: Conversation) => {
@@ -241,14 +249,14 @@ export function AppLayout() {
         <button className="conv-main" onClick={() => navigate(`/chat/${item.id}`)} title={item.title}>
           <span className="conv-title">{item.title}</span>
           <span className="conv-meta">
-            {item.agentName ?? '助手'} · {shortTime(item.updatedAt)}
+            {item.agentName ?? t('nav.assistantFallback')} · {shortTime(item.updatedAt, localeFor(lang))}
           </span>
         </button>
         <div className="conv-actions">
           {!item.archived && (
             <button
               className={`icon-btn ${item.pinned ? 'is-on' : ''}`}
-              title={item.pinned ? '取消置顶' : '置顶'}
+              title={item.pinned ? t('nav.unpin') : t('nav.pin')}
               onClick={() => void patchConversation(item.id, { pinned: !item.pinned })}
             >
               <Icon name="pin" size={13} />
@@ -257,7 +265,7 @@ export function AppLayout() {
           {!item.archived && (
             <button
               className="icon-btn"
-              title="重命名"
+              title={t('nav.rename')}
               onClick={() => {
                 setRenamingId(item.id);
                 setRenameValue(item.title);
@@ -268,12 +276,12 @@ export function AppLayout() {
           )}
           <button
             className="icon-btn"
-            title={item.archived ? '恢复' : '归档'}
+            title={item.archived ? t('common.restore') : t('common.archive')}
             onClick={() => void patchConversation(item.id, { archived: !item.archived })}
           >
             <Icon name={item.archived ? 'restore' : 'archive'} size={13} />
           </button>
-          <button className="icon-btn danger" title="删除" onClick={() => void deleteConversation(item)}>
+          <button className="icon-btn danger" title={t('common.delete')} onClick={() => void deleteConversation(item)}>
             <Icon name="trash" size={13} />
           </button>
         </div>

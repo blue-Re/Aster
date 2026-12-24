@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
+import { localeFor, useI18n, type TranslationKey } from '../../lib/i18n';
 import { useAppData } from '../../state/app';
 import type {
   KnowledgeBase,
@@ -15,24 +16,32 @@ import type {
   Workspace,
 } from '../../types';
 
-const KIND_LABELS: Record<string, string> = {
-  preference: '偏好',
-  identity: '身份',
-  work_context: '工作上下文',
-  instruction: '长期要求',
-  fact: '事实',
-  note: '笔记',
+const KIND_LABEL_KEYS: Record<string, TranslationKey> = {
+  preference: 'memory.kind.preference',
+  identity: 'memory.kind.identity',
+  work_context: 'memory.kind.workContext',
+  instruction: 'memory.kind.instruction',
+  fact: 'memory.kind.fact',
+  note: 'memory.kind.note',
 };
 
 const KIND_OPTIONS: MemoryKind[] = ['preference', 'identity', 'work_context', 'instruction', 'fact', 'note'];
 
-function sourceLabel(item: MemoryItem): string {
-  if (item.source === 'conversation') return '对话自动提炼';
-  if (item.source === 'manual') return '手动添加';
+type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
+
+function kindLabel(kind: string, t: Translate): string {
+  const key = KIND_LABEL_KEYS[kind];
+  return key ? t(key) : kind;
+}
+
+function sourceLabel(item: MemoryItem, t: Translate): string {
+  if (item.source === 'conversation') return t('memory.source.conversation');
+  if (item.source === 'manual') return t('memory.source.manual');
   return item.source;
 }
 
 function KnowledgePanel() {
+  const { t, lang } = useI18n();
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [selected, setSelected] = useState('');
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
@@ -74,11 +83,11 @@ function KnowledgePanel() {
       setBases(data);
       setSelected((current) => current || data[0]?.id || '');
     } catch (reason: any) {
-      setError(reason?.message ?? '加载失败');
+      setError(reason?.message ?? t('knowledge.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadDocuments = useCallback(async (baseId: string) => {
     if (!baseId) {
@@ -88,9 +97,9 @@ function KnowledgePanel() {
     try {
       setDocuments(await api.knowledgeDocuments(baseId));
     } catch (reason: any) {
-      setError(reason?.message ?? '加载文档失败');
+      setError(reason?.message ?? t('knowledge.docsLoadFailed'));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadBases();
@@ -109,18 +118,18 @@ function KnowledgePanel() {
       await loadBases();
       setSelected(created.id);
     } catch (reason: any) {
-      setError(reason?.message ?? '创建失败');
+      setError(reason?.message ?? t('knowledge.createFailed'));
     }
   };
 
   const removeBase = async (base: KnowledgeBase) => {
-    if (!window.confirm(`删除知识库「${base.name}」及其全部文档？`)) return;
+    if (!window.confirm(t('knowledge.deleteBaseConfirm', { name: base.name }))) return;
     try {
       await api.deleteKnowledgeBase(base.id);
       if (selected === base.id) setSelected('');
       await loadBases();
     } catch (reason: any) {
-      setError(reason?.message ?? '删除失败');
+      setError(reason?.message ?? t('knowledge.deleteFailed'));
     }
   };
 
@@ -134,24 +143,24 @@ function KnowledgePanel() {
       await loadDocuments(selected);
       await loadBases();
     } catch (reason: any) {
-      setError(reason?.message ?? '添加失败');
+      setError(reason?.message ?? t('knowledge.addFailed'));
     }
   };
 
   const removeDoc = async (doc: KnowledgeDocument) => {
-    if (!window.confirm(`删除文档「${doc.title}」？`)) return;
+    if (!window.confirm(t('knowledge.deleteDocConfirm', { title: doc.title }))) return;
     try {
       await api.deleteKnowledgeDocument(doc.id);
       await loadDocuments(selected);
       await loadBases();
     } catch (reason: any) {
-      setError(reason?.message ?? '删除失败');
+      setError(reason?.message ?? t('knowledge.deleteFailed'));
     }
   };
 
   const uploadFiles = async (files: FileList | File[]): Promise<void> => {
     if (!selected) {
-      setError('请先选择左侧知识库');
+      setError(t('knowledge.selectBaseFirst'));
       return;
     }
     const list = Array.from(files);
@@ -171,7 +180,7 @@ function KnowledgePanel() {
         await api.uploadKnowledgeDocument(selected, file.name, base64);
         imported += 1;
       } catch (reason: any) {
-        setError(reason?.message ?? `导入 ${file.name} 失败`);
+        setError(reason?.message ?? t('knowledge.importFileFailed', { name: file.name }));
       }
     }
     setUploading(false);
@@ -184,7 +193,7 @@ function KnowledgePanel() {
   const importFromUrl = async (event: FormEvent) => {
     event.preventDefault();
     if (!selected) {
-      setError('请先选择左侧知识库');
+      setError(t('knowledge.selectBaseFirst'));
       return;
     }
     const url = urlInput.trim();
@@ -197,7 +206,7 @@ function KnowledgePanel() {
       await loadDocuments(selected);
       await loadBases();
     } catch (reason: any) {
-      setError(reason?.message ?? 'URL 导入失败');
+      setError(reason?.message ?? t('knowledge.urlImportFailed'));
     } finally {
       setUrlBusy(false);
     }
@@ -210,7 +219,7 @@ function KnowledgePanel() {
       await loadDocuments(selected);
       await loadBases();
     } catch (reason: any) {
-      setError(reason?.message ?? '重新索引失败');
+      setError(reason?.message ?? t('knowledge.reindexFailed'));
     }
   };
 
@@ -222,7 +231,7 @@ function KnowledgePanel() {
       setEmbedding(status);
       setWeight(status.weight);
     } catch (reason: any) {
-      setError(reason?.message ?? '保存 Embedding 设置失败');
+      setError(reason?.message ?? t('knowledge.embeddingSaveFailed'));
     } finally {
       setSavingEmbedding(false);
     }
@@ -240,7 +249,7 @@ function KnowledgePanel() {
       setResults(response.items);
       if (response.embedding) setEmbedding(response.embedding);
     } catch (reason: any) {
-      setError(reason?.message ?? '搜索失败');
+      setError(reason?.message ?? t('knowledge.searchFailed'));
     } finally {
       setSearching(false);
     }
@@ -253,7 +262,7 @@ function KnowledgePanel() {
       {error && (
         <div className="error-banner">
           <span>{error}</span>
-          <button onClick={() => setError('')} title="关闭">
+          <button onClick={() => setError('')} title={t('common.close')}>
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -261,19 +270,19 @@ function KnowledgePanel() {
       <div className="panel-grid">
         <aside className="panel-card">
           <div className="panel-head">
-            <h2 className="panel-title">知识库</h2>
+            <h2 className="panel-title">{t('knowledge.title')}</h2>
             <span className="count">{bases.length}</span>
           </div>
           <div className="base-list">
-            {loading && <div className="empty-state">正在加载…</div>}
-            {!loading && bases.length === 0 && <div className="empty-state">还没有知识库</div>}
+            {loading && <div className="empty-state">{t('common.loading')}</div>}
+            {!loading && bases.length === 0 && <div className="empty-state">{t('knowledge.noBases')}</div>}
             {bases.map((base) => (
               <div className={`base-item ${selected === base.id ? 'selected' : ''}`} key={base.id}>
                 <button className="base-main" onClick={() => setSelected(base.id)}>
                   <span className="base-name">{base.name}</span>
-                  <span className="base-meta">{base.documentCount ?? 0} 篇文档</span>
+                  <span className="base-meta">{t('knowledge.docCount', { count: base.documentCount ?? 0 })}</span>
                 </button>
-                <button className="base-del" title="删除知识库" onClick={() => void removeBase(base)}>
+                <button className="base-del" title={t('knowledge.deleteBase')} onClick={() => void removeBase(base)}>
                   <Icon name="trash" size={13} />
                 </button>
               </div>
@@ -283,11 +292,11 @@ function KnowledgePanel() {
             <input
               value={baseName}
               onChange={(event) => setBaseName(event.target.value)}
-              placeholder="新知识库名称"
-              aria-label="新知识库名称"
+              placeholder={t('knowledge.newBasePlaceholder')}
+              aria-label={t('knowledge.newBasePlaceholder')}
             />
             <button className="btn btn-ghost btn-sm" type="submit">
-              创建
+              {t('common.create')}
             </button>
           </form>
         </aside>
@@ -295,13 +304,13 @@ function KnowledgePanel() {
         <div className="stack">
           <section className="panel-card">
             <div className="panel-head">
-              <h2 className="panel-title">添加资料</h2>
+              <h2 className="panel-title">{t('knowledge.addMaterials')}</h2>
               <span className="panel-sub">
-                {selectedBase ? `添加到「${selectedBase.name}」` : '先选择左侧知识库'}
+                {selectedBase ? t('knowledge.addedTo', { name: selectedBase.name }) : t('knowledge.chooseBaseFirst')}
               </span>
             </div>
             <p className="panel-note">
-              你不需要手动切分。资料上传或粘贴后，服务端会自动解析、分段并建立索引，完成后即可直接用于提问。
+              {t('knowledge.autoChunkNote')}
             </p>
             <div
               className="upload-row"
@@ -312,7 +321,7 @@ function KnowledgePanel() {
               }}
             >
               <label className="btn btn-ghost btn-sm upload-label">
-                {uploading ? '正在处理…' : '上传文件（也可拖到这里）'}
+                {uploading ? t('knowledge.processing') : t('knowledge.upload')}
                 <input
                   type="file"
                   multiple
@@ -324,33 +333,33 @@ function KnowledgePanel() {
                   hidden
                 />
               </label>
-              <span className="upload-hint">支持 md / txt / html / json / csv / pdf / docx</span>
+              <span className="upload-hint">{t('knowledge.uploadHint')}</span>
             </div>
             <form className="inline-form url-import-form" onSubmit={importFromUrl}>
               <input
                 value={urlInput}
                 onChange={(event) => setUrlInput(event.target.value)}
-                placeholder="粘贴网页 URL，导入后自动建立索引…"
-                aria-label="导入网页 URL"
+                placeholder={t('knowledge.urlPlaceholder')}
+                aria-label={t('knowledge.urlLabel')}
               />
               <button className="btn btn-ghost btn-sm" type="submit" disabled={!selected || !urlInput.trim() || urlBusy}>
-                {urlBusy ? '正在抓取…' : '导入网页'}
+                {urlBusy ? t('knowledge.fetching') : t('knowledge.importWebpage')}
               </button>
             </form>
             <form className="form-stack" onSubmit={createDoc}>
               <input
                 value={docTitle}
                 onChange={(event) => setDocTitle(event.target.value)}
-                placeholder="资料标题"
-                aria-label="文档标题"
+                placeholder={t('knowledge.docTitlePlaceholder')}
+                aria-label={t('knowledge.docTitleLabel')}
                 required
               />
               <textarea
                 value={docContent}
                 onChange={(event) => setDocContent(event.target.value)}
                 rows={6}
-                placeholder="粘贴或输入资料内容，系统会自动整理成可检索的知识片段…"
-                aria-label="文档内容"
+                placeholder={t('knowledge.docContentPlaceholder')}
+                aria-label={t('knowledge.docContentLabel')}
                 required
               />
               <div className="form-actions">
@@ -359,7 +368,7 @@ function KnowledgePanel() {
                   type="submit"
                   disabled={!selected || !docTitle.trim() || !docContent.trim()}
                 >
-                  添加到知识库
+                  {t('knowledge.addToBase')}
                 </button>
               </div>
             </form>
@@ -367,12 +376,12 @@ function KnowledgePanel() {
 
           <section className="panel-card">
             <div className="panel-head">
-              <h2 className="panel-title">已添加资料</h2>
-              <span className="panel-sub">{documents.length} 篇</span>
+              <h2 className="panel-title">{t('knowledge.addedDocs')}</h2>
+              <span className="panel-sub">{t('knowledge.docCountShort', { count: documents.length })}</span>
             </div>
             {documents.length === 0 ? (
               <div className="empty-state">
-                {selected ? '这个知识库还没有资料，先在上方添加一篇。' : '选择一个知识库后查看资料。'}
+                {selected ? t('knowledge.emptySelected') : t('knowledge.emptyPick')}
               </div>
             ) : (
               <div className="doc-list">
@@ -385,24 +394,27 @@ function KnowledgePanel() {
                         <span className="doc-title">{doc.title}</span>
                         <span className={`doc-meta ${failed ? 'danger-text' : ''}`}>
                           {failed
-                            ? `索引失败：${doc.indexError || '请稍后重试'}`
-                            : `可用于提问 · ${embedded ? '智能检索' : '关键词检索'} · ${doc.chunkCount ?? 0} 个知识片段`}
+                            ? t('knowledge.indexFailed', { error: doc.indexError || t('knowledge.retryLater') })
+                            : t('knowledge.available', {
+                                mode: embedded ? t('knowledge.smartSearch') : t('knowledge.keywordSearch'),
+                                count: doc.chunkCount ?? 0,
+                              })}
                           {' · '}
-                          {new Date(doc.createdAt).toLocaleDateString()}
+                          {new Date(doc.createdAt).toLocaleDateString(localeFor(lang))}
                         </span>
                       </div>
                       <span className="doc-actions">
                         {failed ? (
                           <button className="link-btn" onClick={() => void reindexDoc(doc)}>
-                            重试处理
+                            {t('knowledge.retryProcessing')}
                           </button>
                         ) : (
-                          <button className="link-btn" onClick={() => void reindexDoc(doc)} title="内容更新或检索异常时重建即可">
-                            重建索引
+                          <button className="link-btn" onClick={() => void reindexDoc(doc)} title={t('knowledge.rebuildTitle')}>
+                            {t('knowledge.rebuildIndex')}
                           </button>
                         )}
                         <button className="link-btn danger" onClick={() => void removeDoc(doc)}>
-                          删除
+                          {t('common.delete')}
                         </button>
                       </span>
                     </div>
@@ -414,20 +426,20 @@ function KnowledgePanel() {
 
           <section className="panel-card">
             <div className="panel-head">
-              <h2 className="panel-title">验证检索</h2>
+              <h2 className="panel-title">{t('knowledge.verifyTitle')}</h2>
               <span className="panel-sub">
-                {embedding?.configured ? `智能检索已启用 · ${embedding.modelName}` : '关键词检索 · 无需额外配置'}
+                {embedding?.configured ? t('knowledge.smartEnabled', { model: embedding.modelName ?? '' }) : t('knowledge.keywordNoConfig')}
               </span>
             </div>
             <form className="search-form" onSubmit={search}>
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="输入一个问题，看看 Agent 会找到哪些资料…"
-                aria-label="检索测试"
+                placeholder={t('knowledge.queryPlaceholder')}
+                aria-label={t('knowledge.searchLabel')}
               />
               <button className="btn btn-ghost btn-sm" type="submit" disabled={searching}>
-                {searching ? '检索中…' : '验证检索'}
+                {searching ? t('knowledge.searching') : t('knowledge.verify')}
               </button>
             </form>
             <div className="search-results">
@@ -436,36 +448,36 @@ function KnowledgePanel() {
                   <div className="result-card" key={result.id}>
                     <div className="result-head">
                       <strong>{result.title}</strong>
-                      <span className="result-score">{result.mode === 'hybrid' ? '智能检索' : '关键词检索'}</span>
+                      <span className="result-score">{result.mode === 'hybrid' ? t('knowledge.smartSearch') : t('knowledge.keywordSearch')}</span>
                     </div>
                     <p>{result.content}</p>
                   </div>
                 ))
               ) : (
-                <div className="empty-state compact">输入问题验证召回结果；这里只用于检查，不影响正常对话。</div>
+                <div className="empty-state compact">{t('knowledge.verifyEmpty')}</div>
               )}
             </div>
             <details className="advanced-panel">
-              <summary>高级检索设置</summary>
+              <summary>{t('knowledge.advanced')}</summary>
               <p className="panel-note">
-                默认的关键词检索已经可用。配置向量模型后会提高同义表达和语义问题的召回率；不知道如何选择时保持默认即可。
+                {t('knowledge.advancedNote')}
               </p>
               <div className="embedding-row">
                 <label className="field embedding-field">
-                  <span>向量模型（可选）</span>
+                  <span>{t('knowledge.vectorModel')}</span>
                   <Select
                     value={embedding?.modelId ?? ''}
                     options={[
-                      { value: '', label: '不使用向量（仅关键词检索）' },
+                      { value: '', label: t('knowledge.noVector') },
                       ...embeddingModels.map((model) => ({ value: model.id, label: `${model.name} · ${model.modelName}` })),
                     ]}
                     onChange={(value) => void saveEmbedding(value || null)}
-                    ariaLabel="Embedding 模型"
+                    ariaLabel={t('knowledge.embeddingModelLabel')}
                     variant="field"
                   />
                 </label>
                 <label className="weight-field">
-                  <span>向量权重 {weight.toFixed(2)}</span>
+                  <span>{t('knowledge.vectorWeight', { weight: weight.toFixed(2) })}</span>
                   <input
                     type="range"
                     min={0}
@@ -481,7 +493,7 @@ function KnowledgePanel() {
               </div>
               {embeddingModels.length === 0 && (
                 <p className="panel-note">
-                  还没有声明「向量」能力的模型。需要时可在 设置 → 模型 中添加（例如 Ollama 的 nomic-embed-text）。
+                  {t('knowledge.noEmbeddingModels')}
                 </p>
               )}
             </details>
@@ -493,6 +505,7 @@ function KnowledgePanel() {
 }
 
 function MemoryPanel() {
+  const { t, lang } = useI18n();
   const { agents } = useAppData();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [items, setItems] = useState<MemoryItem[]>([]);
@@ -538,27 +551,33 @@ function MemoryPanel() {
         .then(setDuplicates)
         .catch(() => setDuplicates([]));
     } catch (reason: any) {
-      setError(reason?.message ?? '记忆加载失败');
+      setError(reason?.message ?? t('memory.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [scope, includeArchived]);
+  }, [scope, includeArchived, t]);
 
   const cleanupDuplicates = async (): Promise<void> => {
     try {
       const result = await api.cleanupMemoryDuplicates(scope || undefined);
-      setDupMessage(`已归档 ${result.archived} 条重复记忆（${result.groups} 组）`);
+      setDupMessage(t('memory.cleanupDone', { archived: result.archived, groups: result.groups }));
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '清理重复失败');
+      setError(reason?.message ?? t('memory.cleanupDuplicatesFailed'));
     }
   };
 
   const scopeOptions = [
-    { value: '', label: '全局（default）· 全部范围' },
-    { value: 'default', label: '全局（default）' },
-    ...workspaces.map((workspace) => ({ value: `workspace:${workspace.id}`, label: `工作区 · ${workspace.name}` })),
-    ...agents.map((agent) => ({ value: `agent:${agent.id}`, label: `助手 · ${agent.name}` })),
+    { value: '', label: t('memory.scope.all') },
+    { value: 'default', label: t('memory.scope.default') },
+    ...workspaces.map((workspace) => ({
+      value: `workspace:${workspace.id}`,
+      label: t('memory.scope.workspace', { name: workspace.name }),
+    })),
+    ...agents.map((agent) => ({
+      value: `agent:${agent.id}`,
+      label: t('memory.scope.agent', { name: agent.name }),
+    })),
   ];
 
   useEffect(() => {
@@ -578,7 +597,7 @@ function MemoryPanel() {
       anchor.remove();
       URL.revokeObjectURL(url);
     } catch (reason: any) {
-      setError(reason?.message ?? '导出记忆失败');
+      setError(reason?.message ?? t('memory.exportFailed'));
     }
   };
 
@@ -589,12 +608,12 @@ function MemoryPanel() {
     try {
       const parsed = JSON.parse(await file.text());
       const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : null;
-      if (!items) throw new Error('JSON 需要是记忆数组，或包含 items 数组');
+      if (!items) throw new Error(t('memory.invalidImport'));
       const result = await api.importMemories(items);
-      window.alert(`导入完成：新增 ${result.created}，更新 ${result.updated}，跳过 ${result.skipped}`);
+      window.alert(t('memory.importDone', { created: result.created, updated: result.updated, skipped: result.skipped }));
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '导入记忆失败');
+      setError(reason?.message ?? t('memory.importFailed'));
     }
   };
 
@@ -609,7 +628,7 @@ function MemoryPanel() {
     try {
       setItems(await api.memory({ scope: scope || undefined, q: query.trim() }));
     } catch (reason: any) {
-      setError(reason?.message ?? '搜索失败');
+      setError(reason?.message ?? t('memory.searchFailed'));
     } finally {
       setSearching(false);
     }
@@ -630,7 +649,7 @@ function MemoryPanel() {
       setNewKey('');
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '添加失败');
+      setError(reason?.message ?? t('memory.addFailed'));
     }
   };
 
@@ -647,7 +666,7 @@ function MemoryPanel() {
       setEditingId('');
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '保存失败');
+      setError(reason?.message ?? t('memory.saveFailed'));
     }
   };
 
@@ -656,17 +675,17 @@ function MemoryPanel() {
       await api.updateMemory(item.id, { status: item.status === 'active' ? 'archived' : 'active' });
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '更新失败');
+      setError(reason?.message ?? t('memory.updateFailed'));
     }
   };
 
   const remove = async (item: MemoryItem) => {
-    if (!window.confirm(`删除这条记忆？\n「${item.content.slice(0, 40)}」`)) return;
+    if (!window.confirm(t('memory.deleteConfirm', { content: item.content.slice(0, 40) }))) return;
     try {
       await api.deleteMemory(item.id);
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '删除失败');
+      setError(reason?.message ?? t('memory.deleteFailed'));
     }
   };
 
@@ -675,7 +694,7 @@ function MemoryPanel() {
       {error && (
         <div className="error-banner">
           <span>{error}</span>
-          <button onClick={() => setError('')} title="关闭">
+          <button onClick={() => setError('')} title={t('common.close')}>
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -683,14 +702,14 @@ function MemoryPanel() {
 
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">长期记忆</h2>
+          <h2 className="panel-title">{t('memory.title')}</h2>
           <div className="panel-actions">
-            <span className="panel-sub">自动提炼 · 当前 {items.length} 条</span>
+            <span className="panel-sub">{t('memory.autoCount', { count: items.length })}</span>
             <button className="btn btn-ghost btn-sm" onClick={() => void exportMemories()}>
-              导出
+              {t('common.export')}
             </button>
             <button className="btn btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()}>
-              导入
+              {t('common.import')}
             </button>
             <input
               ref={fileInputRef}
@@ -707,7 +726,7 @@ function MemoryPanel() {
               value={scope}
               options={scopeOptions}
               onChange={setScope}
-              ariaLabel="按范围筛选记忆"
+              ariaLabel={t('memory.filterScopeLabel')}
               variant="field"
               size="sm"
             />
@@ -716,11 +735,11 @@ function MemoryPanel() {
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索记忆（支持中文）…"
-              aria-label="搜索记忆"
+              placeholder={t('memory.searchPlaceholder')}
+              aria-label={t('memory.searchLabel')}
             />
             <button className="btn btn-ghost btn-sm" type="submit" disabled={searching}>
-              {searching ? '搜索中…' : '搜索'}
+              {searching ? t('common.searching') : t('common.search')}
             </button>
           </form>
           <label className="checkbox-row">
@@ -729,49 +748,49 @@ function MemoryPanel() {
               checked={includeArchived}
               onChange={(event) => setIncludeArchived(event.target.checked)}
             />
-            显示已归档
+            {t('memory.showArchived')}
           </label>
         </div>
 
         <details className="collapse-form">
-          <summary>＋ 手动添加一条记忆</summary>
+          <summary>{t('memory.manualAdd')}</summary>
           <form className="form-stack" onSubmit={add}>
             <textarea
               value={newContent}
               onChange={(event) => setNewContent(event.target.value)}
               rows={3}
-              placeholder="例如：我偏好用中文回答，代码修改后要给出验证结果"
-              aria-label="记忆内容"
+              placeholder={t('memory.newPlaceholder')}
+              aria-label={t('memory.newLabel')}
             />
             <div className="form-row">
               <label className="field">
-                <span>类型</span>
+                <span>{t('memory.type')}</span>
                 <Select
                   value={newKind}
-                  options={KIND_OPTIONS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
+                  options={KIND_OPTIONS.map((kind) => ({ value: kind, label: kindLabel(kind, t) }))}
                   onChange={(value) => setNewKind(value as MemoryKind)}
-                  ariaLabel="记忆类型"
+                  ariaLabel={t('memory.typeLabel')}
                   variant="field"
                 />
               </label>
               <label className="field">
-                <span>范围（存入哪个作用域）</span>
+                <span>{t('memory.scopeLabel')}</span>
                 <Select
                   value={scope}
                   options={scopeOptions}
                   onChange={setScope}
-                  ariaLabel="记忆范围"
+                  ariaLabel={t('memory.scopeAria')}
                   variant="field"
                 />
               </label>
               <label className="field">
-                <span>Key（可选）</span>
-                <input value={newKey} onChange={(event) => setNewKey(event.target.value)} placeholder="留空自动生成" />
+                <span>{t('memory.keyOptional')}</span>
+                <input value={newKey} onChange={(event) => setNewKey(event.target.value)} placeholder={t('memory.keyPlaceholder')} />
               </label>
             </div>
             <div className="form-actions">
               <button className="btn btn-primary" type="submit" disabled={!newContent.trim()}>
-                保存记忆
+                {t('memory.save')}
               </button>
             </div>
           </form>
@@ -780,25 +799,25 @@ function MemoryPanel() {
 
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">已保存</h2>
+          <h2 className="panel-title">{t('memory.savedTitle')}</h2>
           <button className="link-btn" onClick={() => void load()} disabled={loading}>
-            {loading ? '刷新中…' : '刷新'}
+            {loading ? t('common.refreshing') : t('common.refresh')}
           </button>
         </div>
         {duplicates.length > 0 && (
           <div className="duplicate-bar">
-            <span>发现 {duplicates.length} 组相似记忆（Jaccard ≥ 0.78）</span>
+            <span>{t('memory.duplicates', { count: duplicates.length })}</span>
             <button className="btn btn-ghost btn-sm" onClick={() => void cleanupDuplicates()}>
-              一键清理重复（归档较旧）
+              {t('memory.cleanup')}
             </button>
           </div>
         )}
         {dupMessage && <div className="test-result ok">{dupMessage}</div>}
         {loading && items.length === 0 ? (
-          <div className="empty-state">正在加载记忆…</div>
+          <div className="empty-state">{t('memory.loading')}</div>
         ) : items.length === 0 ? (
           <div className="empty-state">
-            还没有长期记忆。在对话中说「记住我偏好……」或在上方手动添加。
+            {t('memory.empty')}
           </div>
         ) : (
           <div className="memory-list">
@@ -809,21 +828,21 @@ function MemoryPanel() {
               >
                 <div className="memory-head">
                   <span className={`memory-kind kind-${item.kind}`}>
-                    {KIND_LABELS[item.kind] ?? item.kind}
+                    {kindLabel(item.kind, t)}
                   </span>
                   <strong className="memory-key">{item.key}</strong>
                   <span className="memory-grow" />
                   <div className="memory-actions">
                     {item.status === 'active' && (
                       <button className="link-btn" onClick={() => startEdit(item)}>
-                        编辑
+                        {t('common.edit')}
                       </button>
                     )}
                     <button className="link-btn" onClick={() => void toggleStatus(item)}>
-                      {item.status === 'active' ? '归档' : '恢复'}
+                      {item.status === 'active' ? t('common.archive') : t('common.restore')}
                     </button>
                     <button className="link-btn danger" onClick={() => void remove(item)}>
-                      删除
+                      {t('common.delete')}
                     </button>
                   </div>
                 </div>
@@ -837,17 +856,17 @@ function MemoryPanel() {
                     <div className="memory-edit-actions">
                       <Select
                         value={editKind}
-                        options={KIND_OPTIONS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] }))}
+                        options={KIND_OPTIONS.map((kind) => ({ value: kind, label: kindLabel(kind, t) }))}
                         onChange={(value) => setEditKind(value as MemoryKind)}
-                        ariaLabel="记忆类型"
+                        ariaLabel={t('memory.typeLabel')}
                         variant="field"
                         size="sm"
                       />
                       <button className="btn btn-primary btn-sm" onClick={() => void saveEdit(item)}>
-                        保存
+                        {t('common.save')}
                       </button>
                       <button className="btn btn-ghost btn-sm" onClick={() => setEditingId('')}>
-                        取消
+                        {t('common.cancel')}
                       </button>
                     </div>
                   </div>
@@ -855,20 +874,20 @@ function MemoryPanel() {
                   <p className="memory-content">{item.content}</p>
                 )}
                 <div className="memory-meta">
-                  {sourceLabel(item)} · 置信度 {Math.round(item.confidence * 100)}% · 使用 {item.useCount} 次
+                  {sourceLabel(item, t)} · {t('memory.confidence', { value: Math.round(item.confidence * 100) })} · {t('memory.uses', { count: item.useCount })}
                   {item.lastUsedAt
-                    ? ` · 最近使用 ${new Date(item.lastUsedAt).toLocaleDateString()}`
+                    ? ` · ${t('memory.lastUsed', { date: new Date(item.lastUsedAt).toLocaleDateString(localeFor(lang)) })}`
                     : ''}{' '}
-                  · 更新于 {new Date(item.updatedAt).toLocaleString([], { hour12: false })}
+                  · {t('memory.updatedAt', { date: new Date(item.updatedAt).toLocaleString(localeFor(lang), { hour12: false }) })}
                   {typeof item.metadata?.conversationId === 'string' && item.metadata.conversationId ? (
                     <>
                       {' · '}
                       <Link className="link-inline" to={`/chat/${String(item.metadata.conversationId)}`}>
-                        查看来源对话
+                        {t('memory.viewSource')}
                       </Link>
                     </>
                   ) : null}
-                  {item.status === 'archived' ? ' · 已归档' : ''}
+                  {item.status === 'archived' ? ` · ${t('memory.archivedSuffix')}` : ''}
                 </div>
               </article>
             ))}
@@ -880,6 +899,7 @@ function MemoryPanel() {
 }
 
 export function LibraryPage() {
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'memory' ? 'memory' : 'knowledge';
   return (
@@ -887,8 +907,8 @@ export function LibraryPage() {
       <div className="page-inner">
         <header className="page-header">
           <div>
-            <h1 className="page-title">知识与记忆</h1>
-            <p className="page-desc">集中管理知识库与长期记忆；Agent 会在对话时按需检索，并在回答中说明引用来源。</p>
+            <h1 className="page-title">{t('library.title')}</h1>
+            <p className="page-desc">{t('library.desc')}</p>
           </div>
         </header>
         <div className="tabs" role="tablist">
@@ -899,7 +919,7 @@ export function LibraryPage() {
             onClick={() => setParams({ tab: 'knowledge' }, { replace: true })}
           >
             <Icon name="library" size={14} />
-            知识库
+            {t('nav.knowledge')}
           </button>
           <button
             className={`tab ${tab === 'memory' ? 'active' : ''}`}
@@ -908,7 +928,7 @@ export function LibraryPage() {
             onClick={() => setParams({ tab: 'memory' }, { replace: true })}
           >
             <Icon name="brain" size={14} />
-            记忆
+            {t('nav.memory')}
           </button>
         </div>
         {tab === 'memory' ? <MemoryPanel /> : <KnowledgePanel />}

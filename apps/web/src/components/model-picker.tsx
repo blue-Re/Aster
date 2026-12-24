@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Icon } from './icons';
+import { useI18n } from '../lib/i18n';
 import { isLocalModel, modelLocationLabel, modelSourceLabel } from '../lib/models';
 import { formatTokenUnit } from '../lib/tokens';
 import type { Model } from '../types';
@@ -30,6 +31,7 @@ function ModelOption({
   selected: boolean;
   onChoose: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const local = isLocalModel(model);
   const disabled = model.enabled === false;
   return (
@@ -38,7 +40,7 @@ function ModelOption({
       className={`model-option ${selected ? 'selected' : ''}`}
       disabled={disabled}
       onClick={() => onChoose(model.id)}
-      title={disabled ? '该模型已在设置中停用' : model.description || model.name}
+      title={disabled ? t('modelPicker.disabledHint') : model.description || model.name}
     >
       <span className={`model-option-icon ${local ? 'local' : 'cloud'}`}>
         <Icon name={local ? 'laptop' : 'cloud'} size={15} />
@@ -47,13 +49,13 @@ function ModelOption({
         <span className="model-option-title-row">
           <strong className="model-option-name">{model.name}</strong>
           {(model.capabilities ?? []).includes('reasoning') && (
-            <span className="model-cap-tag">推理</span>
+            <span className="model-cap-tag">{t('modelPicker.reasoning')}</span>
           )}
-          {(model.capabilities ?? []).includes('vision') && <span className="model-cap-tag">视觉</span>}
-          {disabled && <span className="model-cap-tag muted">已停用</span>}
+          {(model.capabilities ?? []).includes('vision') && <span className="model-cap-tag">{t('modelPicker.vision')}</span>}
+          {disabled && <span className="model-cap-tag muted">{t('common.disabled')}</span>}
         </span>
         <span className="model-option-meta">
-          {model.modelName} · {formatTokenUnit(model.contextWindow)} 上下文 · {modelSourceLabel(model)}
+          {t('modelPicker.meta', { model: model.modelName, context: formatTokenUnit(model.contextWindow), source: modelSourceLabel(model, t) })}
         </span>
       </span>
       {selected ? <Icon name="check" size={15} className="model-option-check" /> : null}
@@ -104,6 +106,7 @@ export function ModelPicker({
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
 }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<ModelScope>('all');
@@ -209,7 +212,7 @@ export function ModelPicker({
           ref={menuRef}
           className="model-popover"
           role="dialog"
-          aria-label="选择对话模型"
+          aria-label={t('modelPicker.selectLabel')}
           style={{
             left: position?.left ?? 12,
             bottom: position?.bottom ?? 80,
@@ -220,15 +223,15 @@ export function ModelPicker({
         >
           <div className="model-popover-head">
             <div>
-              <strong>切换对话模型</strong>
-              <span>选择会立即保存到当前对话</span>
+              <strong>{t('modelPicker.switchTitle')}</strong>
+              <span>{t('modelPicker.switchSubtitle')}</span>
             </div>
             <button
               type="button"
               className="icon-btn"
               onClick={() => setMenuOpen(false)}
-              title="关闭"
-              aria-label="关闭模型选择"
+              title={t('common.close')}
+              aria-label={t('modelPicker.closeLabel')}
             >
               <Icon name="close" size={13} />
             </button>
@@ -240,22 +243,22 @@ export function ModelPicker({
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索本地或云端模型…"
-              aria-label="搜索模型"
+              placeholder={t('modelPicker.searchPlaceholder')}
+              aria-label={t('modelPicker.searchLabel')}
             />
             {query && (
-              <button type="button" onClick={() => setQuery('')} title="清空搜索" aria-label="清空搜索">
+              <button type="button" onClick={() => setQuery('')} title={t('nav.clearSearch')} aria-label={t('nav.clearSearch')}>
                 <Icon name="close" size={11} />
               </button>
             )}
           </div>
 
-          <div className="model-scope-tabs" role="tablist" aria-label="模型来源">
+          <div className="model-scope-tabs" role="tablist" aria-label={t('modelPicker.sourceLabel')}>
             {(
               [
-                ['all', '全部', models.length],
-                ['local', '本机', localModels.length],
-                ['cloud', '云端', cloudModels.length],
+                ['all', t('common.all'), models.length],
+                ['local', t('common.local'), localModels.length],
+                ['cloud', t('common.cloud'), cloudModels.length],
               ] as Array<[ModelScope, string, number]>
             ).map(([id, label, count]) => (
               <button
@@ -275,7 +278,7 @@ export function ModelPicker({
           <div className="model-popover-body">
             {showLocal && (
               <ModelGroup
-                title="本机模型"
+                title={t('modelPicker.localGroup')}
                 kind="local"
                 models={filteredLocal}
                 value={value}
@@ -284,7 +287,7 @@ export function ModelPicker({
             )}
             {showCloud && (
               <ModelGroup
-                title="云端模型"
+                title={t('modelPicker.cloudGroup')}
                 kind="cloud"
                 models={filteredCloud}
                 value={value}
@@ -293,15 +296,15 @@ export function ModelPicker({
             )}
             {!hasResults && (
               <div className="model-picker-empty">
-                {models.length === 0 ? '还没有配置模型' : '没有匹配的模型'}
+                {models.length === 0 ? t('modelPicker.noModels') : t('modelPicker.noMatches')}
               </div>
             )}
           </div>
 
           <div className="model-popover-foot">
-            <span>本地与云端模型可以在同一对话中随时切换</span>
+            <span>{t('modelPicker.footer')}</span>
             <Link to="/settings?tab=models" onClick={() => setMenuOpen(false)}>
-              管理模型 →
+              {t('modelPicker.manage')}
             </Link>
           </div>
         </div>,
@@ -319,18 +322,22 @@ export function ModelPicker({
         onClick={() => setMenuOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="选择对话模型"
+        aria-label={t('modelPicker.selectLabel')}
         title={
           selected
-            ? `${selected.name} · ${selected.modelName} · ${selected.baseUrl ?? '内置'}`
-            : '选择模型'
+            ? t('modelPicker.triggerTitle', {
+                name: selected.name,
+                model: selected.modelName,
+                source: selected.baseUrl ?? t('models.builtin'),
+              })
+            : t('modelPicker.selectModel')
         }
       >
         <span className={`model-trigger-icon ${localSelected ? 'local' : 'cloud'}`}>
           <Icon name={localSelected ? 'laptop' : 'cloud'} size={13} />
         </span>
-        {selected && <span className={`model-kind-tag ${localSelected ? 'local' : 'cloud'}`}>{modelLocationLabel(selected)}</span>}
-        <span className="model-trigger-name">{selected?.name ?? '选择模型'}</span>
+        {selected && <span className={`model-kind-tag ${localSelected ? 'local' : 'cloud'}`}>{modelLocationLabel(selected, t)}</span>}
+        <span className="model-trigger-name">{selected?.name ?? t('modelPicker.selectModel')}</span>
         <Icon name="chevron" size={12} className="model-trigger-chevron" />
       </button>
       {menu}

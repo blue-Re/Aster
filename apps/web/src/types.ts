@@ -16,6 +16,7 @@ declare global {
       platform?: string;
       version?: string;
       apiBaseUrl?: string;
+      setLanguage?: (lang: 'zh' | 'en') => Promise<'zh' | 'en'>;
       /** Electron safeStorage（OS Keychain）密钥存取 */
       saveSecret?: (modelId: string, apiKey: string) => Promise<unknown>;
       deleteSecret?: (modelId: string) => Promise<unknown>;

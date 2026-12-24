@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { api } from '../api';
+import { translate } from '../lib/i18n';
 import type { Agent, Conversation, Health, Model, ToolInfo } from '../types';
 
 type AppDataValue = {
@@ -67,7 +68,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         setTools(toolData);
         setConversations(conversationData);
       } catch (reason: any) {
-        if (!cancelled) setError(reason?.message ?? '无法连接本地网关');
+        if (!cancelled) setError(reason?.message ?? translate('app.gatewayConnectFailed'));
       } finally {
         if (!cancelled) setReady(true);
       }

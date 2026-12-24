@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Icon } from './icons';
+import { useI18n } from '../lib/i18n';
 import type { Workspace, WorkspaceTreeEntry } from '../types';
 
 export function WorkspaceModal({
@@ -18,6 +19,7 @@ export function WorkspaceModal({
   onSelect: (workspace: Workspace | null) => void | Promise<void>;
   onWorkspacesChanged: () => void;
 }) {
+  const { t } = useI18n();
   const [browsePath, setBrowsePath] = useState('');
   const [parent, setParent] = useState<string | null>(null);
   const [entries, setEntries] = useState<Array<{ name: string; path: string }>>([]);
@@ -35,7 +37,7 @@ export function WorkspaceModal({
       setParent(result.parent);
       setEntries(result.entries);
     } catch (reason: any) {
-      setError(reason?.message ?? '读取目录失败');
+      setError(reason?.message ?? t('workspace.readDirFailed'));
     } finally {
       setLoading(false);
     }
@@ -59,7 +61,7 @@ export function WorkspaceModal({
       await onSelect(workspace);
       onClose();
     } catch (reason: any) {
-      setError(reason?.message ?? '无法使用该目录');
+      setError(reason?.message ?? t('workspace.cannotUseDir'));
     }
   };
 
@@ -69,7 +71,7 @@ export function WorkspaceModal({
       await api.deleteWorkspace(workspace.id);
       onWorkspacesChanged();
     } catch (reason: any) {
-      setError(reason?.message ?? '移除失败');
+      setError(reason?.message ?? t('workspace.removeFailed'));
     }
   };
 
@@ -80,20 +82,20 @@ export function WorkspaceModal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="modal-card workspace-modal" role="dialog" aria-label="选择工作区">
+      <div className="modal-card workspace-modal" role="dialog" aria-label={t('workspace.selectWorkspace')}>
         <div className="modal-head">
-          <h2>选择工作区</h2>
-          <button className="icon-btn" onClick={onClose} title="关闭">
+          <h2>{t('workspace.selectWorkspace')}</h2>
+          <button className="icon-btn" onClick={onClose} title={t('common.close')}>
             <Icon name="close" size={14} />
           </button>
         </div>
         <p className="modal-desc">
-          给 Agent 一个本地目录：它可以读写文件、运行命令；所有改动都会记录，可一键回滚。
+          {t('workspace.description')}
         </p>
 
         {workspaces.length > 0 && (
           <div className="recent-workspaces">
-            <div className="field-label">最近使用</div>
+            <div className="field-label">{t('workspace.recent')}</div>
             {workspaces.map((workspace) => (
               <div
                 className={`recent-ws ${workspace.id === currentWorkspaceId ? 'current' : ''}`}
@@ -111,7 +113,7 @@ export function WorkspaceModal({
                 </button>
                 <button
                   className="icon-btn danger"
-                  title="从列表移除"
+                  title={t('workspace.removeFromList')}
                   onClick={() => void removeRecent(workspace)}
                 >
                   <Icon name="trash" size={13} />
@@ -122,7 +124,7 @@ export function WorkspaceModal({
         )}
 
         <div className="ws-browser">
-          <div className="field-label">浏览目录</div>
+          <div className="field-label">{t('workspace.browse')}</div>
           <div className="ws-path-row">
             <input
               value={pathInput}
@@ -131,17 +133,17 @@ export function WorkspaceModal({
                 if (event.key === 'Enter') void load(pathInput);
               }}
               placeholder="/Users/you/projects"
-              aria-label="目录路径"
+              aria-label={t('workspace.pathLabel')}
             />
             <button className="btn btn-ghost btn-sm" onClick={() => void load(pathInput)}>
-              打开
+              {t('workspace.open')}
             </button>
           </div>
           <div className="ws-dir-list">
             {loading ? (
-              <div className="empty-state compact">读取中…</div>
+              <div className="empty-state compact">{t('common.reading')}</div>
             ) : entries.length === 0 ? (
-              <div className="empty-state compact">没有子目录</div>
+              <div className="empty-state compact">{t('workspace.noSubdirs')}</div>
             ) : (
               entries.map((entry) => (
                 <button className="ws-dir-row" key={entry.path} onClick={() => void load(entry.path)}>
@@ -164,20 +166,20 @@ export function WorkspaceModal({
                 onClose();
               }}
             >
-              不使用工作区
+              {t('workspace.noWorkspace')}
             </button>
           )}
           {parent && (
             <button className="btn btn-ghost btn-sm" onClick={() => void load(parent)}>
-              上一级
+              {t('workspace.parent')}
             </button>
           )}
           <span className="grow" />
           <button className="btn btn-ghost" onClick={onClose}>
-            取消
+            {t('common.cancel')}
           </button>
           <button className="btn btn-primary" onClick={() => void chooseCurrent()}>
-            选择此目录
+            {t('workspace.selectThisDir')}
           </button>
         </div>
       </div>
@@ -196,6 +198,7 @@ export function FilesPanel({
   onInsertReference: (path: string) => void;
   onWorktree?: (workspace: Workspace) => void;
 }) {
+  const { t } = useI18n();
   const [entries, setEntries] = useState<WorkspaceTreeEntry[]>([]);
   const [git, setGit] = useState<{ isRepo: boolean; branch?: string; changedFiles?: string[] } | null>(null);
   const [filter, setFilter] = useState('');
@@ -223,7 +226,7 @@ export function FilesPanel({
       setEntries(tree.entries);
       setGit(gitInfo);
     } catch (reason: any) {
-      setError(reason?.message ?? '加载工作区失败');
+      setError(reason?.message ?? t('workspace.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -243,7 +246,7 @@ export function FilesPanel({
     try {
       setPreview(await api.workspaceFile(workspace.id, path));
     } catch (reason: any) {
-      setError(reason?.message ?? '读取文件失败');
+      setError(reason?.message ?? t('workspace.readFileFailed'));
     } finally {
       setPreviewLoading(false);
     }
@@ -261,42 +264,42 @@ export function FilesPanel({
           <strong>{workspace.name}</strong>
           <span className="mono files-path">{workspace.path}</span>
         </div>
-        <button className="icon-btn" onClick={onClose} title="关闭文件面板">
+        <button className="icon-btn" onClick={onClose} title={t('workspace.closeFiles')}>
           <Icon name="close" size={14} />
         </button>
       </div>
       {git?.isRepo && (
         <div className="git-row">
           <span className="git-branch">⎇ {git.branch}</span>
-          <span>{git.changedFiles?.length ? `${git.changedFiles.length} 个变更` : '工作区干净'}</span>
+          <span>{git.changedFiles?.length ? t('workspace.changes', { count: git.changedFiles.length }) : t('workspace.clean')}</span>
           <button
             className="link-btn"
             disabled={worktreeBusy}
             onClick={() => {
-              const branch = window.prompt('新工作树的分支名称（留空自动生成）', '');
+              const branch = window.prompt(t('workspace.newWorktreePrompt'), '');
               if (branch === null) return;
               setWorktreeBusy(true);
               api
                 .createWorktree(workspace.id, branch.trim() || undefined)
                 .then((created) => onWorktree?.(created))
-                .catch((reason: any) => setError(reason?.message ?? '创建 worktree 失败'))
+                .catch((reason: any) => setError(reason?.message ?? t('workspace.createWorktreeFailed')))
                 .finally(() => setWorktreeBusy(false));
             }}
           >
-            {worktreeBusy ? '创建中…' : '新建工作树'}
+            {worktreeBusy ? t('workspace.creating') : t('workspace.newWorktree')}
           </button>
         </div>
       )}
       <div className="files-search">
         <Icon name="search" size={13} />
-        <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="过滤文件…" />
+        <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t('workspace.filterFiles')} />
       </div>
       {error && <div className="test-result fail files-error">{error}</div>}
       <div className="files-list">
         {loading ? (
-          <div className="empty-state">加载中…</div>
+          <div className="empty-state">{t('common.loading')}</div>
         ) : visible.length === 0 ? (
-          <div className="empty-state">没有匹配的文件</div>
+          <div className="empty-state">{t('workspace.noMatchingFiles')}</div>
         ) : (
           visible.map((entry) => (
             <button
@@ -312,7 +315,7 @@ export function FilesPanel({
       </div>
       <div className="file-preview">
         {previewLoading ? (
-          <div className="empty-state">读取中…</div>
+          <div className="empty-state">{t('common.reading')}</div>
         ) : preview ? (
           <>
             <div className="preview-head">
@@ -323,22 +326,22 @@ export function FilesPanel({
                     className="btn btn-ghost btn-sm"
                     onClick={() => void window.desktopRuntime?.openPath?.(`${workspace.path}/${preview.path}`)}
                   >
-                    在文件夹中显示
+                    {t('workspace.showInFolder')}
                   </button>
                 )}
                 <button className="btn btn-ghost btn-sm" onClick={() => onInsertReference(preview.path)}>
-                  引用到输入框
+                  {t('workspace.insertReference')}
                 </button>
               </span>
             </div>
             {preview.binary ? (
-              <div className="empty-state">二进制 / 文件过大，无法预览</div>
+              <div className="empty-state">{t('workspace.binaryTooLarge')}</div>
             ) : (
               <pre>{preview.content}</pre>
             )}
           </>
         ) : (
-          <div className="empty-state">点击左侧文件预览</div>
+          <div className="empty-state">{t('workspace.clickFilePreview')}</div>
         )}
       </div>
     </aside>

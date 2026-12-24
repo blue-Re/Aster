@@ -1,3 +1,5 @@
+import type { TranslationKey } from './i18n';
+
 /**
  * token 数量的可读单位换算。
  *
@@ -29,13 +31,15 @@ function unitCandidate(tokens: number, kilo: number, mega: number): UnitCandidat
   };
 }
 
+type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
+
 /**
  * 原始 token 数 + 可读单位，用于浮层 / title 等需要同时展示精确值的场景：
  * 32768 → "32,768 tokens（32K）"；不足 1000 时省略括号单位。
  */
-export function formatTokenWithUnit(tokens: number): string {
-  if (!Number.isFinite(tokens) || tokens <= 0) return '0 tokens';
-  const raw = Math.round(tokens).toLocaleString();
-  if (tokens < 1000) return `${raw} tokens`;
-  return `${raw} tokens（${formatTokenUnit(tokens)}）`;
+export function formatTokenWithUnit(tokens: number, t: Translate, locale = 'en-US'): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return t('tokens.count', { count: 0 });
+  const raw = Math.round(tokens).toLocaleString(locale);
+  if (tokens < 1000) return t('tokens.count', { count: raw });
+  return t('tokens.countWithUnit', { count: raw, unit: formatTokenUnit(tokens) });
 }

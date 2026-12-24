@@ -1008,7 +1008,7 @@ html.is-desktop .chat-header a {
   font-family: var(--sans);
   font-size: 12.5px;
   text-align: center;
-  content: '截图文件已自动清理或无法加载';
+  content: attr(data-missing-text);
 }
 
 .memory-chips {

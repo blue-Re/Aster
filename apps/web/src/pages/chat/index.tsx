@@ -22,7 +22,7 @@ import {
   parseSlashInput,
   slashQueryOf,
 } from '../../lib/commands';
-import { useI18n, pickText } from '../../lib/i18n';
+import { joinList, localeFor, useI18n, type Lang, type TranslationKey } from '../../lib/i18n';
 import { modelLocationLabel } from '../../lib/models';
 import { TASK_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from '../../lib/templates';
 import { formatTokenUnit, formatTokenWithUnit } from '../../lib/tokens';
@@ -136,28 +136,35 @@ function formatContextPercentage(value: number, hasUsage = false): string {
 
 const MAX_CONTEXT_WINDOW = 2_000_000;
 
-const CONTEXT_PRESETS: Array<{ value: number | null; label: string; hint?: string }> = [
-  { value: null, label: '模型默认' },
+type ContextPreset = {
+  value: number | null;
+  label?: string;
+  labelKey?: TranslationKey;
+  hintKey?: TranslationKey;
+};
+
+const CONTEXT_PRESETS: ContextPreset[] = [
+  { value: null, labelKey: 'chat.context.modelDefault' },
   { value: 32_768, label: '32K' },
   { value: 131_072, label: '128K' },
   { value: 262_144, label: '256K' },
-  { value: 1_000_000, label: '1M', hint: '长上下文' },
+  { value: 1_000_000, label: '1M', hintKey: 'chat.context.longContext' },
 ];
 
-const REASONING_OPTIONS: Array<{ value: ReasoningEffort; label: string; hint: string }> = [
-  { value: 'auto', label: '推理 · 自动', hint: '模型默认' },
-  { value: 'none', label: '推理 · 关闭', hint: '不启用' },
-  { value: 'low', label: '推理 · 低', hint: '更快' },
-  { value: 'medium', label: '推理 · 中', hint: '平衡' },
-  { value: 'high', label: '推理 · 高', hint: '更深' },
+const REASONING_OPTIONS: Array<{ value: ReasoningEffort; labelKey: TranslationKey; hintKey: TranslationKey }> = [
+  { value: 'auto', labelKey: 'chat.reasoning.auto.label', hintKey: 'chat.reasoning.auto.hint' },
+  { value: 'none', labelKey: 'chat.reasoning.none.label', hintKey: 'chat.reasoning.none.hint' },
+  { value: 'low', labelKey: 'chat.reasoning.low.label', hintKey: 'chat.reasoning.low.hint' },
+  { value: 'medium', labelKey: 'chat.reasoning.medium.label', hintKey: 'chat.reasoning.medium.hint' },
+  { value: 'high', labelKey: 'chat.reasoning.high.label', hintKey: 'chat.reasoning.high.hint' },
 ];
 
-const REASONING_LABELS: Record<ReasoningEffort, string> = {
-  auto: '自动',
-  none: '关闭',
-  low: '低',
-  medium: '中',
-  high: '高',
+const REASONING_LABEL_KEYS: Record<ReasoningEffort, TranslationKey> = {
+  auto: 'chat.reasoning.short.auto',
+  none: 'chat.reasoning.short.none',
+  low: 'chat.reasoning.short.low',
+  medium: 'chat.reasoning.short.medium',
+  high: 'chat.reasoning.short.high',
 };
 
 type FixedPopoverPosition = { left: number; bottom: number; width: number; maxHeight: number };
@@ -213,30 +220,41 @@ function textareaCaretCoordinates(
   return { x, y };
 }
 
-const KIND_LABELS: Record<string, string> = {
-  preference: '偏好',
-  identity: '身份',
-  work_context: '工作上下文',
-  instruction: '长期要求',
-  fact: '事实',
-  note: '笔记',
+const KIND_LABEL_KEYS: Record<string, TranslationKey> = {
+  preference: 'memory.kind.preference',
+  identity: 'memory.kind.identity',
+  work_context: 'memory.kind.workContext',
+  instruction: 'memory.kind.instruction',
+  fact: 'memory.kind.fact',
+  note: 'memory.kind.note',
 };
 
-const ACTION_LABELS: Record<string, string> = {
-  created: '已记住',
-  updated: '已更新',
-  archived: '已归档',
-  skipped: '未变更',
+const ACTION_LABEL_KEYS: Record<string, TranslationKey> = {
+  created: 'chat.memoryAction.created',
+  updated: 'chat.memoryAction.updated',
+  archived: 'chat.memoryAction.archived',
+  skipped: 'chat.memoryAction.skipped',
 };
 
-const DECISION_LABELS: Record<string, string> = {
-  allow: '允许一次',
-  allow_session: '本会话总是允许',
-  allow_workspace: '本工作区总是允许',
-  allow_global: '始终允许',
-  deny: '已拒绝',
-  cancelled: '已取消',
+const DECISION_LABEL_KEYS: Record<string, TranslationKey> = {
+  allow: 'chat.decision.allow',
+  allow_session: 'chat.decision.allow_session',
+  allow_workspace: 'chat.decision.allow_workspace',
+  allow_global: 'chat.decision.allow_global',
+  deny: 'chat.decision.deny',
+  cancelled: 'chat.decision.cancelled',
 };
+
+type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
+
+function translatedLabel(map: Record<string, TranslationKey>, value: string, t: Translate): string {
+  const key = map[value];
+  return key ? t(key) : value;
+}
+
+function reasoningLabel(value: ReasoningEffort, t: Translate): string {
+  return t(REASONING_LABEL_KEYS[value]);
+}
 
 function downloadText(filename: string, text: string, mime: string): void {
   const blob = new Blob([text], { type: mime });
@@ -416,20 +434,27 @@ function ContextRing({
   onClick?: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
 }) {
+  const { t, lang } = useI18n();
+  const locale = localeFor(lang);
   const [hovered, setHovered] = useState(false);
   const radius = 8;
   const circumference = 2 * Math.PI * radius;
   const planMatchesWindow = Boolean(plan && Math.abs(plan.windowTokens - windowTokens) < 1);
   const percentage = plan && planMatchesWindow ? Math.max(0, Math.min(100, plan.percentage)) : 0;
-  const label = windowTokens > 0 ? `上下文 ${formatTokenUnit(windowTokens)}` : '上下文';
+  const label =
+    windowTokens > 0
+      ? t('chat.context.label', { tokens: formatTokenUnit(windowTokens) })
+      : t('chat.context.labelFallback');
   const ariaLabel =
     windowTokens > 0
       ? plan && planMatchesWindow
-        ? `上下文窗口 ${formatTokenWithUnit(windowTokens)}，已用 ${formatTokenWithUnit(
-            plan.totalTokens,
-          )}，占 ${formatContextPercentage(plan.percentage, plan.totalTokens > 0)}`
-        : `上下文窗口 ${formatTokenWithUnit(windowTokens)}，点击设置`
-      : '上下文设置';
+        ? t('chat.context.ariaActive', {
+            window: formatTokenWithUnit(windowTokens, t, locale),
+            used: formatTokenWithUnit(plan.totalTokens, t, locale),
+            percent: formatContextPercentage(plan.percentage, plan.totalTokens > 0),
+          })
+        : t('chat.context.ariaConfigure', { window: formatTokenWithUnit(windowTokens, t, locale) })
+      : t('chat.context.ariaSettings');
   return (
     <button
       ref={buttonRef}
@@ -448,19 +473,22 @@ function ContextRing({
         <span className="context-tooltip" role="tooltip">
           {windowTokens > 0 ? (
             <>
-              <strong>窗口 {formatTokenWithUnit(windowTokens)}</strong>
+              <strong>{t('chat.context.windowTitle', { window: formatTokenWithUnit(windowTokens, t, locale) })}</strong>
               {plan && planMatchesWindow ? (
                 <span>
-                  已用 {formatTokenWithUnit(plan.totalTokens)} · 占 {formatContextPercentage(plan.percentage, plan.totalTokens > 0)} · 输出预留{' '}
-                  {formatTokenWithUnit(plan.outputReserve)}
+                  {t('chat.context.usedLine', {
+                    used: formatTokenWithUnit(plan.totalTokens, t, locale),
+                    percent: formatContextPercentage(plan.percentage, plan.totalTokens > 0),
+                    reserve: formatTokenWithUnit(plan.outputReserve, t, locale),
+                  })}
                 </span>
               ) : (
-                <span>{overrideActive ? '已覆盖当前对话，发送后按新窗口计算' : '发送消息后显示实际用量'}</span>
+                <span>{overrideActive ? t('chat.context.overridePending') : t('chat.context.usageAfterSend')}</span>
               )}
-              {overrideActive && <span>当前对话已自定义窗口</span>}
+              {overrideActive && <span>{t('chat.context.customActive')}</span>}
             </>
           ) : (
-            <strong>选择上下文窗口</strong>
+            <strong>{t('chat.context.chooseWindow')}</strong>
           )}
         </span>
       )}
@@ -487,15 +515,20 @@ function ContextRing({
 }
 
 function ContextMeter({ plan }: { plan?: ContextPlan }) {
+  const { t, lang } = useI18n();
   if (!plan) return null;
+  const locale = localeFor(lang);
   const percentage = Math.min(100, plan.percentage);
   return (
     <div
       className="context-meter"
-      title={`窗口 ${formatTokenWithUnit(plan.windowTokens)}，输出预留 ${formatTokenWithUnit(plan.outputReserve)}`}
+      title={t('chat.context.meterTitle', {
+        window: formatTokenWithUnit(plan.windowTokens, t, locale),
+        reserve: formatTokenWithUnit(plan.outputReserve, t, locale),
+      })}
     >
       <div className="context-meter-head">
-        <span>上下文占用{plan.measured ? '' : '（估算）'}</span>
+        <span>{t('chat.context.usage')}{plan.measured ? '' : t('chat.context.estimated')}</span>
         <strong>
           {formatTokens(plan.totalTokens)} / {formatTokens(plan.inputBudget)}
         </strong>
@@ -507,7 +540,7 @@ function ContextMeter({ plan }: { plan?: ContextPlan }) {
   );
 }
 
-function extractSubagentTasks(result: unknown): SubagentTaskSummary[] | null {
+function extractSubagentTasks(result: unknown, fallbackTitle: string): SubagentTaskSummary[] | null {
   if (!result || typeof result !== 'object') return null;
   const tasks = (result as Record<string, unknown>).tasks;
   if (!Array.isArray(tasks)) return null;
@@ -516,7 +549,7 @@ function extractSubagentTasks(result: unknown): SubagentTaskSummary[] | null {
     .map((item) => {
       const record = item as Record<string, unknown>;
       return {
-        title: String(record.title ?? '子任务'),
+        title: String(record.title ?? fallbackTitle),
         ok: Boolean(record.ok),
         output: String(record.output ?? ''),
         ...(typeof record.error === 'string' ? { error: record.error } : {}),
@@ -529,14 +562,15 @@ function extractSubagentTasks(result: unknown): SubagentTaskSummary[] | null {
 }
 
 function SubagentCard({ tasks }: { tasks: SubagentTaskSummary[] }) {
+  const { t } = useI18n();
   const doneCount = tasks.filter((task) => task.ok).length;
   return (
     <div className="subagent-card">
       <div className="subagent-head">
         <Icon name="spark" size={13} />
-        <strong>子 agent 结果</strong>
+        <strong>{t('chat.subagent.title')}</strong>
         <span className="subagent-count">
-          {doneCount}/{tasks.length} 完成 · 独立上下文 · 只读工具
+          {t('chat.subagent.summary', { done: doneCount, total: tasks.length })}
         </span>
       </div>
       <div className="subagent-list">
@@ -547,11 +581,11 @@ function SubagentCard({ tasks }: { tasks: SubagentTaskSummary[] }) {
               <span className="subagent-title">{task.title}</span>
               <span className="subagent-meta">
                 {typeof task.durationMs === 'number' ? `${task.durationMs} ms` : ''}
-                {typeof task.steps === 'number' ? ` · ${task.steps} 步` : ''}
+                {typeof task.steps === 'number' ? t('chat.subagent.steps', { count: task.steps }) : ''}
               </span>
               <Icon name="chevron" size={12} className="tool-chevron" />
             </summary>
-            <pre className="subagent-output">{task.ok ? task.output || '（无输出）' : task.error ?? task.output ?? '失败'}</pre>
+            <pre className="subagent-output">{task.ok ? task.output || t('common.noOutput') : task.error ?? task.output ?? t('common.failed')}</pre>
           </details>
         ))}
       </div>
@@ -574,11 +608,13 @@ function ToolCard({
   durationMs?: number;
   output?: string;
 }) {
+  const { t } = useI18n();
+  const [screenshotMissing, setScreenshotMissing] = useState(false);
   const pending = ok === undefined;
   const record = result && typeof result === 'object' ? (result as Record<string, unknown>) : null;
   const diffText = typeof record?.diff === 'string' ? record.diff : undefined;
   const screenshotPath = typeof record?.previewPath === 'string' ? record.previewPath : undefined;
-  const subagentTasks = name === 'run_subagent' ? extractSubagentTasks(result) : null;
+  const subagentTasks = name === 'run_subagent' ? extractSubagentTasks(result, t('chat.subagent.defaultTitle')) : null;
   return (
     <details
       className={`tool-card ${ok === false ? 'is-failed' : ''}`}
@@ -587,7 +623,7 @@ function ToolCard({
       <summary>
         <span className={`tool-dot ${pending ? 'pending' : ok === false ? 'failed' : 'ok'}`} />
         <span className="tool-name">{name}</span>
-        <span className="tool-status">{pending ? '执行中…' : ok ? '完成' : '失败'}</span>
+        <span className="tool-status">{pending ? t('common.running') : ok ? t('chat.tool.completed') : t('common.failed')}</span>
         <span className="tool-grow" />
         {typeof durationMs === 'number' && <span className="tool-duration">{durationMs} ms</span>}
         <Icon name="chevron" size={13} className="tool-chevron" />
@@ -608,17 +644,18 @@ function ToolCard({
           <SubagentCard tasks={subagentTasks} />
         ) : null}
         {!pending && !subagentTasks && screenshotPath && (
-          <div className="tool-screenshot">
+          <div
+            className={`tool-screenshot ${screenshotMissing ? 'is-missing' : ''}`}
+            data-missing-text={t('chat.tool.screenshotMissing')}
+          >
             <img
               src={assetUrl(screenshotPath)}
-              alt="Computer Use 截图"
+              alt={t('chat.tool.screenshotAlt')}
               loading="lazy"
-              onError={(event) => {
-                event.currentTarget.closest('.tool-screenshot')?.classList.add('is-missing');
-              }}
+              onError={() => setScreenshotMissing(true)}
             />
             <div className="tool-screenshot-caption">
-              主屏幕截图
+              {t('chat.tool.screenshotCaption')}
               {typeof record?.width === 'number' && typeof record?.height === 'number'
                 ? ` · ${record.width}×${record.height}`
                 : ''}
@@ -628,7 +665,7 @@ function ToolCard({
         {!pending && !subagentTasks &&
           (screenshotPath ? (
             <details className="sub-details">
-              <summary>查看截图元信息</summary>
+              <summary>{t('chat.tool.screenshotMetadata')}</summary>
               <pre>{formatValue(result)}</pre>
             </details>
           ) : diffText ? (
@@ -670,6 +707,7 @@ type ToolViewItem = {
 };
 
 function ToolCollection({ items }: { items: ToolViewItem[] }) {
+  const { t } = useI18n();
   const failedCount = items.filter((item) => item.ok === false).length;
   const pendingCount = items.filter((item) => item.ok === undefined).length;
   const [open, setOpen] = useState(failedCount > 0);
@@ -718,17 +756,17 @@ function ToolCollection({ items }: { items: ToolViewItem[] }) {
     >
       <summary className="tool-group-summary">
         <span className={`tool-dot ${dotState}`} />
-        <span className="tool-group-title">工具调用 {items.length} 次</span>
+        <span className="tool-group-title">{t('chat.tool.calls', { count: items.length })}</span>
         <span className="tool-group-kinds" title={kinds.map(([name, count]) => `${name} ×${count}`).join(' · ')}>
           {kindSummary}
           {moreKinds}
         </span>
         <span className="tool-grow" />
         {failedCount > 0 && (
-          <span className="tool-group-status failed">{failedCount} 个失败</span>
+          <span className="tool-group-status failed">{t('chat.tool.failedCount', { count: failedCount })}</span>
         )}
         {currentPending && (
-          <span className="tool-group-status pending">{currentPending.name} 执行中</span>
+          <span className="tool-group-status pending">{t('chat.tool.runningName', { name: currentPending.name })}</span>
         )}
         {totalDuration > 0 && <span className="tool-duration">{totalDuration} ms</span>}
         <Icon name="chevron" size={13} className="tool-chevron" />
@@ -751,13 +789,18 @@ function ToolCollection({ items }: { items: ToolViewItem[] }) {
 }
 
 function MemoryChips({ items }: { items: MemoryEventItem[] }) {
+  const { t } = useI18n();
   if (items.length === 0) return null;
   return (
     <div className="memory-chips">
       {items.map((item, index) => (
         <span className="memory-chip" key={`${item.key}-${index}`} title={item.reason}>
           <Icon name="spark" size={12} />
-          {ACTION_LABELS[item.action] ?? item.action}：{KIND_LABELS[item.kind] ?? item.kind} · {item.content}
+          {t('chat.memoryChip', {
+            action: translatedLabel(ACTION_LABEL_KEYS, item.action, t),
+            kind: translatedLabel(KIND_LABEL_KEYS, item.kind, t),
+            content: item.content,
+          })}
         </span>
       ))}
     </div>
@@ -765,6 +808,7 @@ function MemoryChips({ items }: { items: MemoryEventItem[] }) {
 }
 
 function CopyButton({ text }: { text: string }) {
+  const { t } = useI18n();
   const [done, setDone] = useState(false);
   const copy = async () => {
     try {
@@ -776,56 +820,80 @@ function CopyButton({ text }: { text: string }) {
     }
   };
   return (
-    <button className="msg-action" type="button" onClick={() => void copy()} title="复制回答">
+    <button className="msg-action" type="button" onClick={() => void copy()} title={t('chat.copyAnswer')}>
       <Icon name={done ? 'check' : 'copy'} size={13} />
-      <span>{done ? '已复制' : '复制'}</span>
+      <span>{done ? t('common.copied') : t('common.copy')}</span>
     </button>
   );
 }
 
-function describeRunStep(step: RunStep): string {
+function describeRunStep(step: RunStep, t: Translate, lang: Lang): string {
   switch (step.type) {
     case 'context': {
       const plan = step.plan as ContextPlan | undefined;
       const compactionNote = step.compaction
         ? (step.compaction as { summarized?: boolean }).summarized === false
-          ? '（压缩失败，已降级截断）'
-          : '（已压缩历史）'
+          ? t('chat.trace.compactFailed')
+          : t('chat.trace.compacted')
         : '';
-      return `上下文：${formatTokens(plan?.totalTokens ?? 0)} / ${formatTokens(plan?.inputBudget ?? 0)} tokens${compactionNote}`;
+      return t('chat.trace.context', {
+        used: formatTokens(plan?.totalTokens ?? 0),
+        budget: formatTokens(plan?.inputBudget ?? 0),
+        note: compactionNote,
+      });
     }
     case 'plan_mode':
-      return '计划模式：只输出计划，不调用工具';
+      return t('chat.planHint');
     case 'model':
-      return `模型：请求了 ${String(step.toolCount ?? 0)} 个工具调用`;
-    case 'tool':
-      return `工具 ${String(step.name ?? '')}：${
-        step.status === 'completed' ? '完成' : step.status === 'denied' ? '被拒绝' : '失败'
-      } · ${Number(step.durationMs ?? 0)} ms`;
+      return t('chat.trace.modelTools', { count: String(step.toolCount ?? 0) });
+    case 'tool': {
+      const status =
+        step.status === 'completed'
+          ? t('chat.tool.completed')
+          : step.status === 'denied'
+            ? t('chat.tool.denied')
+            : t('chat.tool.failed');
+      return t('chat.trace.tool', {
+        name: String(step.name ?? ''),
+        status,
+        duration: Number(step.durationMs ?? 0),
+      });
+    }
     case 'approval':
-      return `审批 ${String(step.name ?? '')}：${DECISION_LABELS[String(step.decision ?? '')] ?? String(step.decision ?? '')}`;
+      return t('chat.trace.approval', {
+        name: String(step.name ?? ''),
+        decision: translatedLabel(DECISION_LABEL_KEYS, String(step.decision ?? ''), t),
+      });
     case 'question':
-      return `提问：${String(step.question ?? '')}`;
+      return t('chat.trace.question', { question: String(step.question ?? '') });
     case 'question_answer':
-      return `用户回答：${String(step.answer ?? '')}`;
+      return t('chat.trace.answer', { answer: String(step.answer ?? '') });
     case 'todo': {
       const items = (step.items as TodoItem[] | undefined) ?? [];
-      return `待办：${items.map((item) => `[${item.status}] ${item.content}`).join('；')}`;
+      const list = items.map((item) => `[${item.status}] ${item.content}`);
+      return t('chat.trace.todo', { items: joinList(list, lang, lang === 'en' ? '; ' : '；') });
     }
     case 'memory':
-      return `记忆：写入 / 更新 ${((step.items as MemoryEventItem[] | undefined) ?? []).length} 条`;
+      return t('chat.trace.memory', { count: ((step.items as MemoryEventItem[] | undefined) ?? []).length });
     case 'subagent': {
       const tasks = (step.tasks as SubagentTaskSummary[] | undefined) ?? [];
-      return `子 agent：${tasks.map((task) => `${task.title}（${task.ok ? '完成' : '失败'}）`).join('、')}`;
+      const list = tasks.map((task) =>
+        t('chat.trace.subagentTask', {
+          title: task.title,
+          status: task.ok ? t('chat.tool.completed') : t('common.failed'),
+        }),
+      );
+      return t('chat.trace.subagent', { tasks: joinList(list, lang) });
     }
     case 'context_trim':
-      return `上下文裁剪：省略 ${String(step.droppedGroups ?? 0)} 组`;
+      return t('chat.trace.contextTrim', { count: String(step.droppedGroups ?? 0) });
     default:
       return String(step.type ?? 'step');
   }
 }
 
 function RunDetails({ turn }: { turn: PersistedTurn }) {
+  const { t, lang } = useI18n();
   const run = turn.run;
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
@@ -841,7 +909,7 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
       const result = await api.replayRun(run.id, {});
       navigate(`/chat/${result.replay.conversationId}`);
     } catch (reason: any) {
-      setReplayError(reason?.message ?? '回放失败');
+      setReplayError(reason?.message ?? t('chat.trace.replayFailed'));
     } finally {
       setReplaying(false);
     }
@@ -854,11 +922,15 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
   return (
     <details className="run-details" open={run.status === 'failed'}>
       <summary>
-        <span className="run-details-title">运行详情</span>
+        <span className="run-details-title">{t('chat.trace.title')}</span>
         <span className="run-details-meta">
-          {turn.toolSteps.length ? `${turn.toolSteps.length} 个工具` : '无工具'}
-          {turn.memoryItems.length ? ` · ${turn.memoryItems.length} 条记忆` : ''}
-          {turn.usage?.completionTokens ? ` · 输出 ${turn.usage.completionTokens} tokens` : ''}
+          {turn.toolSteps.length
+            ? t('chat.trace.toolCount', { count: turn.toolSteps.length })
+            : t('chat.trace.noTools')}
+          {turn.memoryItems.length ? t('chat.trace.memoryCount', { count: turn.memoryItems.length }) : ''}
+          {turn.usage?.completionTokens
+            ? t('chat.trace.completionTokens', { count: turn.usage.completionTokens })
+            : ''}
           {duration !== null ? ` · ${duration} ms` : ''}
         </span>
         <Icon name="chevron" size={13} className="run-chevron" />
@@ -870,7 +942,7 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
             {steps.map((step, index) => (
               <div className="timeline-row" key={index}>
                 <span className="timeline-dot" />
-                <span className="timeline-text">{describeRunStep(step)}</span>
+                <span className="timeline-text">{describeRunStep(step, t, lang)}</span>
               </div>
             ))}
           </div>
@@ -887,7 +959,7 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
             }}
           >
             <Icon name={copied ? 'check' : 'copy'} size={12} />
-            <span>{copied ? '已复制' : '复制 run id'}</span>
+            <span>{copied ? t('common.copied') : t('chat.trace.copyRunId')}</span>
           </button>
           <button
             className="msg-action"
@@ -899,7 +971,7 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
                 .catch(() => undefined);
             }}
           >
-            <span>导出 trace MD</span>
+            <span>{t('chat.trace.exportMd')}</span>
           </button>
           <button
             className="msg-action"
@@ -918,10 +990,10 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
             type="button"
             onClick={() => void replay()}
             disabled={replaying}
-            title="用相同输入在新会话里重新执行一次，对比当前模型表现"
+            title={t('chat.trace.replayHint')}
           >
             <Icon name="refresh" size={12} />
-            <span>{replaying ? '回放中…' : '回放'}</span>
+            <span>{replaying ? t('chat.trace.replaying') : t('chat.trace.replay')}</span>
           </button>
           {replayError && <span className="run-replay-error">{replayError}</span>}
         </div>
@@ -957,6 +1029,7 @@ function TurnView({
   onRollback,
   onExecutePlan,
 }: TurnViewProps) {
+  const { t, lang } = useI18n();
   const [accepted, setAccepted] = useState(false);
   const run = turn.run;
   const failed = run?.status === 'failed';
@@ -986,15 +1059,15 @@ function TurnView({
             autoFocus
             rows={3}
             onChange={(event) => onEditText(event.target.value)}
-            aria-label="编辑消息"
+            aria-label={t('chat.turn.editLabel')}
           />
           <div className="edit-box-actions">
-            <span className="edit-hint">保存后会重新生成这条消息之后的回复</span>
+            <span className="edit-hint">{t('chat.turn.editHint')}</span>
             <button className="btn btn-ghost btn-sm" onClick={onCancelEdit}>
-              取消
+              {t('common.cancel')}
             </button>
             <button className="btn btn-primary btn-sm" onClick={onSubmitEdit} disabled={!editText.trim()}>
-              保存并重发
+              {t('chat.turn.saveAndResend')}
             </button>
           </div>
         </div>
@@ -1002,7 +1075,7 @@ function TurnView({
         <div className="user-row">
           <div className="user-bubble">{turn.input}</div>
           {canEdit && (
-            <button className="user-edit-btn" onClick={onStartEdit} title="编辑后重发">
+            <button className="user-edit-btn" onClick={onStartEdit} title={t('chat.turn.editAndResend')}>
               <Icon name="edit" size={13} />
             </button>
           )}
@@ -1031,13 +1104,13 @@ function TurnView({
             <Markdown source={finalText} />
           </div>
         ) : failed ? (
-          <div className="error-inline">{run?.error ?? '运行失败'}</div>
+          <div className="error-inline">{run?.error ?? t('chat.turn.runFailed')}</div>
         ) : null}
-        {cancelled && <div className="turn-note">已停止生成</div>}
+        {cancelled && <div className="turn-note">{t('chat.turn.stopped')}</div>}
 
         {knowledgeSources.length > 0 && (
           <div className="citations">
-            <div className="citations-title">引用来源（回答中的 [n] 对应下面的编号）</div>
+            <div className="citations-title">{t('chat.turn.citationTitle')}</div>
             {knowledgeSources.map((source) => (
               <details className="citation-item" key={`${source.index}-${source.chunkId}`}>
                 <summary>
@@ -1067,20 +1140,20 @@ function TurnView({
           <div className="changes-bar">
             <div className="changes-summary">
               <Icon name="edit" size={13} />
-              <strong>变更 {fileChanges.length} 个文件</strong>
-              <span className="changes-files">{fileChanges.map((file) => file.path).join('、')}</span>
+              <strong>{t('chat.turn.changedFiles', { count: fileChanges.length })}</strong>
+              <span className="changes-files">{joinList(fileChanges.map((file) => file.path), lang)}</span>
             </div>
             <div className="changes-actions">
               <button className="btn btn-ghost btn-sm" onClick={() => setAccepted(true)} disabled={accepted}>
-                {accepted ? '已接受' : '接受'}
+                {accepted ? t('chat.turn.accepted') : t('chat.turn.accept')}
               </button>
               <button
                 className="btn btn-ghost btn-sm danger"
                 onClick={() => {
-                  if (run && window.confirm('回滚这次运行改动的所有文件？')) void onRollback?.(run.id);
+                  if (run && window.confirm(t('chat.turn.rollbackConfirm'))) void onRollback?.(run.id);
                 }}
               >
-                回滚
+                {t('chat.turn.rollback')}
               </button>
             </div>
           </div>
@@ -1088,9 +1161,9 @@ function TurnView({
 
         {isPlan && onExecutePlan && (
           <div className="plan-note">
-            <span>这是计划，尚未执行。</span>
+            <span>{t('chat.turn.planNote')}</span>
             <button className="btn btn-primary btn-sm" onClick={onExecutePlan}>
-              按计划执行
+              {t('chat.turn.executePlan')}
             </button>
           </div>
         )}
@@ -1099,15 +1172,15 @@ function TurnView({
         <div className="turn-actions">
           {finalText && <CopyButton text={finalText} />}
           {canEdit && failed && (
-            <button className="msg-action" onClick={onRegenerate} title="重试这次运行">
+            <button className="msg-action" onClick={onRegenerate} title={t('chat.turn.retryTitle')}>
               <Icon name="refresh" size={13} />
-              <span>重试</span>
+              <span>{t('common.retry')}</span>
             </button>
           )}
           {canEdit && !failed && (
-            <button className="msg-action" onClick={onRegenerate} title="重新生成回复">
+            <button className="msg-action" onClick={onRegenerate} title={t('chat.turn.regenerateTitle')}>
               <Icon name="refresh" size={13} />
-              <span>重新生成</span>
+              <span>{t('chat.turn.regenerate')}</span>
             </button>
           )}
         </div>
@@ -1118,13 +1191,14 @@ function TurnView({
 }
 
 function QuestionCard({ question, onSubmit }: { question: LiveQuestion; onSubmit: (answer: string) => void }) {
+  const { t } = useI18n();
   const [value, setValue] = useState('');
   if (question.answer) {
     return (
       <div className="question-card answered">
         <div className="question-head">
           <Icon name="info" size={14} />
-          <strong>已回答</strong>
+          <strong>{t('chat.turn.answered')}</strong>
         </div>
         <div className="question-text">{question.question}</div>
         <div className="question-answer">{question.answer}</div>
@@ -1135,7 +1209,7 @@ function QuestionCard({ question, onSubmit }: { question: LiveQuestion; onSubmit
     <div className="question-card">
       <div className="question-head">
         <Icon name="info" size={14} />
-        <strong>Agent 想问你</strong>
+        <strong>{t('chat.question.agentAsks')}</strong>
       </div>
       <div className="question-text">{question.question}</div>
       {question.options && question.options.length > 0 && (
@@ -1151,7 +1225,7 @@ function QuestionCard({ question, onSubmit }: { question: LiveQuestion; onSubmit
         <input
           value={value}
           onChange={(event) => setValue(event.target.value)}
-          placeholder="输入你的回答…"
+          placeholder={t('chat.question.placeholder')}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && value.trim()) {
               onSubmit(value.trim());
@@ -1167,7 +1241,7 @@ function QuestionCard({ question, onSubmit }: { question: LiveQuestion; onSubmit
             setValue('');
           }}
         >
-          回答
+          {t('chat.question.answer')}
         </button>
       </div>
     </div>
@@ -1185,6 +1259,7 @@ function LiveTurnView({
   onDecide: (approvalId: string, decision: string) => void;
   onAnswer: (questionId: string, answer: string) => void;
 }) {
+  const { t } = useI18n();
   const streaming = live.status === 'streaming';
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -1225,20 +1300,20 @@ function LiveTurnView({
             <div className={`approval-card risk-${approval.risk}`} key={approval.approvalId}>
               <div className="approval-head">
                 <Icon name="info" size={14} />
-                <strong>需要你的确认</strong>
+                <strong>{t('chat.approval.needsConfirm')}</strong>
                 <span className={`risk-tag ${approval.risk}`}>
-                  {approval.risk === 'high' ? '高风险' : approval.risk === 'medium' ? '中等风险' : '低风险'}
+                  {approval.risk === 'high' ? t('chat.approval.risk.high') : approval.risk === 'medium' ? t('chat.approval.risk.medium') : t('chat.approval.risk.low')}
                 </span>
               </div>
               <div className="approval-summary">{approval.summary}</div>
               {approval.reason && <div className="approval-reason">{approval.reason}</div>}
               <pre className="approval-args">{formatValue(approval.arguments)}</pre>
               {approval.decision ? (
-                <div className="approval-done">已选择：{DECISION_LABELS[approval.decision] ?? approval.decision}</div>
+                <div className="approval-done">{t('chat.approval.chosen', { decision: translatedLabel(DECISION_LABEL_KEYS, approval.decision, t) })}</div>
               ) : (
                 <div className="approval-actions">
                   <button className="btn btn-primary btn-sm" onClick={() => onDecide(approval.approvalId, 'allow')}>
-                    允许一次
+                    {t('chat.decision.allow')}
                   </button>
                   {!oneOffOnly && (
                     <>
@@ -1246,21 +1321,21 @@ function LiveTurnView({
                         className="btn btn-ghost btn-sm"
                         onClick={() => onDecide(approval.approvalId, 'allow_session')}
                       >
-                        本会话总是允许
+                        {t('chat.decision.allow_session')}
                       </button>
                       {hasWorkspace && (
                         <button
                           className="btn btn-ghost btn-sm"
                           onClick={() => onDecide(approval.approvalId, 'allow_workspace')}
                         >
-                          本工作区总是允许
+                          {t('chat.decision.allow_workspace')}
                         </button>
                       )}
                       <button
                         className="btn btn-ghost btn-sm"
                         onClick={() => onDecide(approval.approvalId, 'allow_global')}
                       >
-                        始终允许
+                        {t('chat.decision.allow_global')}
                       </button>
                     </>
                   )}
@@ -1268,7 +1343,7 @@ function LiveTurnView({
                     className="btn btn-ghost btn-sm danger"
                     onClick={() => onDecide(approval.approvalId, 'deny')}
                   >
-                    拒绝
+                    {t('chat.decision.deny')}
                   </button>
                 </div>
               )}
@@ -1311,7 +1386,7 @@ function LiveTurnView({
         ) : null}
         {live.knowledgeSources && live.knowledgeSources.length > 0 && (
           <div className="citations">
-            <div className="citations-title">引用来源</div>
+            <div className="citations-title">{t('chat.turn.citations')}</div>
             {live.knowledgeSources.map((source) => (
               <details className="citation-item" key={`${source.index}-${source.chunkId}`}>
                 <summary>
@@ -1324,12 +1399,12 @@ function LiveTurnView({
           </div>
         )}
         {live.error && <div className="error-inline">{live.error}</div>}
-        {live.status === 'cancelled' && <div className="turn-note">已停止生成</div>}
+        {live.status === 'cancelled' && <div className="turn-note">{t('chat.turn.stopped')}</div>}
         {streaming && (
           <div className="turn-note">
-            运行中 · 已用 {elapsed}s
-            {live.tools.length > 0 ? ` · 已调用 ${live.tools.length} 个工具` : ''}
-            {live.approvals.some((item) => !item.decision) ? ' · 等待你的确认' : ''}
+            {t('chat.live.running', { seconds: elapsed })}
+            {live.tools.length > 0 ? t('chat.live.tools', { count: live.tools.length }) : ''}
+            {live.approvals.some((item) => !item.decision) ? t('chat.live.waiting') : ''}
           </div>
         )}
         <MemoryChips items={live.memoryItems ?? []} />
@@ -1382,6 +1457,7 @@ export function ChatPage() {
   const [slashIndex, setSlashIndex] = useState(0);
   const [templateCategory, setTemplateCategory] = useState<'all' | TemplateCategory>('all');
   const { t, lang } = useI18n();
+  const locale = localeFor(lang);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -1414,7 +1490,7 @@ export function ChatPage() {
     () => (conversation ? agents.find((item) => item.id === conversation.agentId) ?? null : defaultAgent),
     [agents, conversation, defaultAgent],
   );
-  const agentName = agent?.name ?? conversation?.agentName ?? '助手';
+  const agentName = agent?.name ?? conversation?.agentName ?? t('nav.assistantFallback');
 
   const selectedModelId = conversation
     ? conversation.modelId ?? agent?.modelId ?? models[0]?.id ?? ''
@@ -1526,7 +1602,7 @@ export function ChatPage() {
       .catch((reason: any) => {
         if (!cancelled) {
           setDetail(null);
-          setError(reason?.message ?? '加载会话失败');
+          setError(reason?.message ?? t('chat.error.loadConversation'));
         }
       });
     return () => {
@@ -1575,26 +1651,58 @@ export function ChatPage() {
   };
 
   const mentionCandidates = useMemo(() => {
-    if (!mention) return [] as Array<{ key: string; label: string; insert: string; hint: string }>;
+    if (!mention) {
+      return [] as Array<{
+        key: string;
+        label: string;
+        insert: string;
+        hint: string;
+        kind: 'file' | 'kb' | 'conv' | 'memory';
+      }>;
+    }
     const keyword = mention.query.toLowerCase();
     const files = workspaceFiles
       .filter((file) => file.toLowerCase().includes(keyword))
       .slice(0, 8)
-      .map((file) => ({ key: `f:${file}`, label: file, insert: `@${file} `, hint: '文件' }));
+      .map((file) => ({
+        key: `f:${file}`,
+        label: file,
+        insert: `@${file} `,
+        hint: t('chat.mention.kind.file'),
+        kind: 'file' as const,
+      }));
     const kbs = knowledgeBases
       .filter((item) => item.name.toLowerCase().includes(keyword))
       .slice(0, 5)
-      .map((item) => ({ key: `kb:${item.id}`, label: item.name, insert: `@kb:${item.id} `, hint: '知识库' }));
+      .map((item) => ({
+        key: `kb:${item.id}`,
+        label: item.name,
+        insert: `@kb:${item.id} `,
+        hint: t('chat.mention.kind.knowledge'),
+        kind: 'kb' as const,
+      }));
     const convs = conversations
       .filter((item) => item.id !== activeId && item.title.toLowerCase().includes(keyword))
       .slice(0, 4)
-      .map((item) => ({ key: `c:${item.id}`, label: item.title, insert: `@conv:${item.id} `, hint: '会话' }));
+      .map((item) => ({
+        key: `c:${item.id}`,
+        label: item.title,
+        insert: `@conv:${item.id} `,
+        hint: t('chat.mention.kind.conversation'),
+        kind: 'conv' as const,
+      }));
     const memoryHints =
       !keyword || 'memory:'.startsWith(keyword) || keyword.startsWith('memory:')
-        ? [{ key: 'memory-hint', label: '按关键词引用记忆：@memory:关键词', insert: '@memory:', hint: '记忆' }]
+        ? [{
+            key: 'memory-hint',
+            label: t('chat.mention.memoryHint'),
+            insert: '@memory:',
+            hint: t('chat.mention.kind.memory'),
+            kind: 'memory' as const,
+          }]
         : [];
     return [...files, ...kbs, ...memoryHints, ...convs];
-  }, [mention, workspaceFiles, knowledgeBases, conversations, activeId]);
+  }, [mention, workspaceFiles, knowledgeBases, conversations, activeId, t]);
 
   useEffect(() => {
     setMentionIndex(0);
@@ -1730,8 +1838,8 @@ export function ChatPage() {
     const builtin = BUILTIN_COMMANDS.filter((item) => item.name.startsWith(slashQuery)).map((item) => ({
       key: `builtin:${item.name}`,
       name: item.name,
-      description: t(`slash.${item.name}.desc`),
-      argumentHint: t(`slash.${item.name}.hint`),
+      description: t(item.descriptionKey),
+      argumentHint: t(item.argumentHintKey),
       scope: 'builtin' as const,
       template: '',
     }));
@@ -1740,7 +1848,7 @@ export function ChatPage() {
       .map((item) => ({
         key: `custom:${item.scope}:${item.name}`,
         name: item.name,
-        description: item.description || '自定义命令',
+        description: item.description || t('chat.slash.customFallback'),
         argumentHint: item.argumentHint,
         scope: item.scope,
         template: item.template,
@@ -1793,7 +1901,7 @@ export function ChatPage() {
         setDetail((prev) =>
           prev ? { ...prev, conversation: { ...prev.conversation, workspaceId: previous } } : prev,
         );
-        setError(reason?.message ?? '设置工作区失败');
+        setError(reason?.message ?? t('chat.error.setWorkspace'));
       }
     } else {
       setDraftWorkspaceId(workspaceId ?? '');
@@ -1817,7 +1925,7 @@ export function ChatPage() {
       setDetail((prev) =>
         prev ? { ...prev, conversation: { ...prev.conversation, permissionMode: previous } } : prev,
       );
-      setError(reason?.message ?? '切换权限模式失败');
+      setError(reason?.message ?? t('chat.error.permissionMode'));
     }
   };
 
@@ -1837,7 +1945,7 @@ export function ChatPage() {
     try {
       await api.decideApproval(runId, approvalId, decision);
     } catch (reason: any) {
-      setError(reason?.message ?? '提交审批失败');
+      setError(reason?.message ?? t('chat.error.approval'));
     }
   };
 
@@ -1857,7 +1965,7 @@ export function ChatPage() {
           : current,
       );
     } catch (reason: any) {
-      setError(reason?.message ?? '提交回答失败');
+      setError(reason?.message ?? t('chat.error.answer'));
     }
   };
 
@@ -1865,9 +1973,9 @@ export function ChatPage() {
     try {
       const result = await api.rollbackRun(runId);
       await reloadDetail();
-      setNotice(`已回滚 ${result.restored.length} 个文件：${result.restored.join('、')}`);
+      setNotice(t('chat.notice.rolledBack', { count: result.restored.length, files: joinList(result.restored, lang) }));
     } catch (reason: any) {
-      setError(reason?.message ?? '回滚失败');
+      setError(reason?.message ?? t('chat.error.rollback'));
     }
   };
 
@@ -1879,9 +1987,9 @@ export function ChatPage() {
     );
     try {
       await api.updateConversation(conversation.id, { memoryMode: next });
-      setNotice(next === 'off' ? '已关闭本对话的自动记忆（不再提炼新记忆）' : '已开启本对话的自动记忆');
+      setNotice(next === 'off' ? t('chat.notice.memoryOff') : t('chat.notice.memoryOn'));
     } catch (reason: any) {
-      setError(reason?.message ?? '切换自动记忆失败');
+      setError(reason?.message ?? t('chat.error.memoryToggle'));
     }
   };
 
@@ -1894,7 +2002,7 @@ export function ChatPage() {
     try {
       await api.updateConversation(conversation.id, { allowMemoryToCloud: next });
     } catch (reason: any) {
-      setError(reason?.message ?? '更新隐私设置失败');
+      setError(reason?.message ?? t('chat.error.privacy'));
     }
   };
 
@@ -1907,7 +2015,7 @@ export function ChatPage() {
     try {
       await api.updateConversation(conversation.id, { allowKnowledgeToCloud: next });
     } catch (reason: any) {
-      setError(reason?.message ?? '更新隐私设置失败');
+      setError(reason?.message ?? t('chat.error.privacy'));
     }
   };
 
@@ -1923,7 +2031,7 @@ export function ChatPage() {
       next !== null &&
       (!Number.isInteger(next) || next < 1024 || next > MAX_CONTEXT_WINDOW)
     ) {
-      setError('上下文窗口需为 1,024 至 2,000,000 之间的整数 tokens');
+      setError(t('chat.error.contextInvalid'));
       return;
     }
     if (!conversation) {
@@ -1931,8 +2039,10 @@ export function ChatPage() {
       setWindowInput(String(next ?? selectedModel?.contextWindow ?? ''));
       setNotice(
         next === null
-          ? '新对话将跟随模型的默认上下文窗口'
-          : `新对话将使用 ${formatTokenWithUnit(next)} 上下文窗口`,
+          ? t('chat.notice.nextContextDefault')
+          : t('chat.notice.nextContextSet', {
+              tokens: formatTokenWithUnit(next, t, localeFor(lang)),
+            }),
       );
       return;
     }
@@ -1945,15 +2055,18 @@ export function ChatPage() {
       await api.updateConversation(conversation.id, { contextWindowOverride: next });
       setNotice(
         next === null
-          ? '已恢复模型默认上下文窗口'
-          : `当前对话上下文窗口已设为 ${formatTokenUnit(next)}（${next.toLocaleString()} tokens）`,
+          ? t('chat.notice.contextReset')
+          : t('chat.notice.contextSet', {
+              short: formatTokenUnit(next),
+              raw: next.toLocaleString(localeFor(lang)),
+            }),
       );
     } catch (reason: any) {
       setDetail((prev) =>
         prev ? { ...prev, conversation: { ...prev.conversation, contextWindowOverride: previous } } : prev,
       );
       setWindowInput(String(previous ?? selectedModel?.contextWindow ?? ''));
-      setError(reason?.message ?? '保存上下文窗口失败');
+      setError(reason?.message ?? t('chat.error.contextSave'));
     }
   };
 
@@ -1965,7 +2078,7 @@ export function ChatPage() {
     try {
       await api.updateConversation(conversation.id, { knowledgeBaseIds: ids });
     } catch (reason: any) {
-      setError(reason?.message ?? '设置知识库挂载失败');
+      setError(reason?.message ?? t('chat.error.knowledgeMount'));
     }
   };
 
@@ -1982,9 +2095,9 @@ export function ChatPage() {
     try {
       const result = await api.compactConversation(conversation.id);
       await reloadDetail();
-      setNotice(result.summarized ? `已把 ${result.messageCount} 条历史消息压缩为摘要` : '没有需要压缩的历史消息');
+      setNotice(result.summarized ? t('chat.notice.compactedHistory', { count: result.messageCount }) : t('chat.notice.nothingToCompact'));
     } catch (reason: any) {
-      setError(reason?.message ?? '压缩失败');
+      setError(reason?.message ?? t('chat.error.compactFailed'));
     } finally {
       setCompacting(false);
     }
@@ -1998,7 +2111,7 @@ export function ChatPage() {
   const changeReasoningEffort = async (next: ReasoningEffort) => {
     if (!conversation) {
       setDraftReasoningEffort(next);
-      setNotice(`新对话推理强度将使用「${REASONING_LABELS[next]}」`);
+      setNotice(t('chat.notice.reasoningNext', { value: reasoningLabel(next, t) }));
       return;
     }
     const previous = conversation.reasoningEffort;
@@ -2007,12 +2120,12 @@ export function ChatPage() {
     );
     try {
       await api.updateConversation(conversation.id, { reasoningEffort: next });
-      setNotice(`当前对话推理强度已设为「${REASONING_LABELS[next]}」`);
+      setNotice(t('chat.notice.reasoningSet', { value: reasoningLabel(next, t) }));
     } catch (reason: any) {
       setDetail((prev) =>
         prev ? { ...prev, conversation: { ...prev.conversation, reasoningEffort: previous } } : prev,
       );
-      setError(reason?.message ?? '切换推理强度失败');
+      setError(reason?.message ?? t('chat.error.reasoningToggle'));
     }
   };
 
@@ -2021,7 +2134,9 @@ export function ChatPage() {
     const target = models.find((item) => item.id === modelId);
     if (!conversation) {
       setDraftModelId(modelId);
-      if (target) setNotice(`新对话将使用${modelLocationLabel(target)}模型：${target.name}`);
+      if (target) {
+        setNotice(t('chat.notice.modelNext', { location: modelLocationLabel(target, t), name: target.name }));
+      }
       return;
     }
     const previous = conversation.modelId;
@@ -2031,12 +2146,14 @@ export function ChatPage() {
     try {
       await api.updateConversation(conversation.id, { modelId });
       void refreshConversations();
-      if (target) setNotice(`已切换到${modelLocationLabel(target)}模型：${target.name}`);
+      if (target) {
+        setNotice(t('chat.notice.modelSwitched', { location: modelLocationLabel(target, t), name: target.name }));
+      }
     } catch (reason: any) {
       setDetail((prev) =>
         prev ? { ...prev, conversation: { ...prev.conversation, modelId: previous ?? null } } : prev,
       );
-      setError(reason?.message ?? '切换模型失败');
+      setError(reason?.message ?? t('chat.error.modelSwitch'));
     }
   };
 
@@ -2057,7 +2174,7 @@ export function ChatPage() {
       );
       void refreshConversations();
     } catch (reason: any) {
-      setError(reason?.message ?? '重命名失败');
+      setError(reason?.message ?? t('chat.error.rename'));
     }
   };
 
@@ -2090,7 +2207,7 @@ export function ChatPage() {
       if (reason?.name === 'AbortError') {
         setLive((current) => (current ? { ...current, status: 'cancelled' } : current));
       } else {
-        const message = reason?.message ?? '发送失败';
+        const message = reason?.message ?? t('chat.error.send');
         setError(message);
         setLive((current) => (current ? { ...current, status: 'failed', error: message } : current));
       }
@@ -2119,7 +2236,7 @@ export function ChatPage() {
     let conversationId = activeId;
     if (!conversationId) {
       if (!defaultAgent) {
-        setError('还没有可用的助手，请先到「设置 → 助手」创建一个。');
+        setError(t('chat.error.noAssistant'));
         return;
       }
       const initialModelId = draftModelId || preferredModelId;
@@ -2145,7 +2262,7 @@ export function ChatPage() {
         await refreshConversations();
         navigate(`/chat/${conversationId}`);
       } catch (reason: any) {
-        setError(reason?.message ?? '创建对话失败');
+        setError(reason?.message ?? t('chat.error.createConversation'));
         return;
       }
     }
@@ -2168,17 +2285,17 @@ export function ChatPage() {
     if (name === 'compact') {
       handleInput('');
       if (!activeId) {
-        setNotice('当前没有对话，无需压缩上下文');
+        setNotice(t('chat.notice.compactNoConversation'));
         return true;
       }
       setCompacting(true);
       try {
         const result = await api.compactConversation(activeId);
-        if (result.summarized) setNotice(`已压缩 ${result.messageCount} 条历史消息为摘要`);
-        else setNotice('没有新的历史消息需要压缩');
+        if (result.summarized) setNotice(t('chat.notice.compactedMessages', { count: result.messageCount }));
+        else setNotice(t('chat.notice.noNewHistory'));
         await reloadDetail();
       } catch (reason: any) {
-        setError(reason?.message ?? '压缩上下文失败');
+        setError(reason?.message ?? t('chat.error.compactContext'));
       } finally {
         setCompacting(false);
       }
@@ -2190,7 +2307,7 @@ export function ChatPage() {
       } else {
         const next = !planMode;
         setPlanMode(next);
-        setNotice(next ? '已开启计划模式：只输出计划，不调用工具' : '已关闭计划模式');
+        setNotice(next ? t('chat.notice.planOn') : t('chat.notice.planOff'));
         handleInput('');
       }
       return true;
@@ -2198,7 +2315,11 @@ export function ChatPage() {
     if (name === 'model') {
       handleInput('');
       if (!args) {
-        setNotice(`可用模型：${models.map((item) => item.name).join('、') || '未配置模型'}（用法：/model <模型名>）`);
+        setNotice(
+          t('chat.notice.availableModels', {
+            models: models.length ? joinList(models.map((item) => item.name), lang) : t('chat.notice.noModels'),
+          }),
+        );
         return true;
       }
       const keyword = args.toLowerCase();
@@ -2207,17 +2328,26 @@ export function ChatPage() {
         models.find((item) => item.name.toLowerCase() === keyword) ??
         models.find((item) => item.name.toLowerCase().includes(keyword));
       if (!match) {
-        setError(`没有找到模型「${args}」。可用模型：${models.map((item) => item.name).join('、')}`);
+        setError(
+          t('chat.notice.modelNotFound', {
+            args,
+            models: joinList(models.map((item) => item.name), lang),
+          }),
+        );
         return true;
       }
       await changeModel(match.id);
-      setNotice(`已切换模型：${match.name}`);
+      setNotice(t('chat.notice.modelSwitchedSlash', { name: match.name }));
       return true;
     }
     if (name === 'agent') {
       handleInput('');
       if (!args) {
-        setNotice(`可用助手：${agents.map((item) => item.name).join('、')}（用法：/agent <助手名>）`);
+        setNotice(
+          t('chat.notice.availableAgents', {
+            agents: joinList(agents.map((item) => item.name), lang),
+          }),
+        );
         return true;
       }
       const keyword = args.toLowerCase();
@@ -2226,21 +2356,26 @@ export function ChatPage() {
         agents.find((item) => item.name.toLowerCase() === keyword) ??
         agents.find((item) => item.name.toLowerCase().includes(keyword));
       if (!match) {
-        setError(`没有找到助手「${args}」。可用助手：${agents.map((item) => item.name).join('、')}`);
+        setError(
+          t('chat.notice.agentNotFound', {
+            args,
+            agents: joinList(agents.map((item) => item.name), lang),
+          }),
+        );
         return true;
       }
       if (!conversation) {
         setPref('defaultAgentId', match.id);
-        setNotice(`新对话将使用助手：${match.name}`);
+        setNotice(t('chat.notice.agentNext', { name: match.name }));
         return true;
       }
       try {
         await api.updateConversation(conversation.id, { agentId: match.id });
         await reloadDetail();
         void refreshConversations();
-        setNotice(`已切换助手：${match.name}`);
+        setNotice(t('chat.notice.agentSwitched', { name: match.name }));
       } catch (reason: any) {
-        setError(reason?.message ?? '切换助手失败');
+        setError(reason?.message ?? t('chat.error.assistantSwitch'));
       }
       return true;
     }
@@ -2260,9 +2395,9 @@ export function ChatPage() {
             : prev,
         );
         void refreshConversations();
-        setNotice('已清空当前对话的历史消息');
+        setNotice(t('chat.notice.cleared'));
       } catch (reason: any) {
-        setError(reason?.message ?? '清空对话失败');
+        setError(reason?.message ?? t('chat.error.clearConversation'));
       }
       return true;
     }
@@ -2271,7 +2406,7 @@ export function ChatPage() {
       const expanded = expandCommandTemplate(custom.template, args).trim();
       handleInput('');
       if (!expanded) {
-        setError(`命令 /${custom.name} 展开后为空`);
+        setError(t('chat.notice.emptyCommand', { name: custom.name }));
         return true;
       }
       await submitText(expanded, { planMode });
@@ -2288,7 +2423,7 @@ export function ChatPage() {
     }
     if (candidate.scope === 'builtin' && candidate.name === 'plan' && planMode) {
       setPlanMode(false);
-      setNotice('已关闭计划模式');
+      setNotice(t('chat.notice.planOff'));
       handleInput('');
       return;
     }
@@ -2331,7 +2466,7 @@ export function ChatPage() {
   };
 
   const executePlan = () => {
-    void submitText('请按上面的计划开始执行。');
+    void submitText(t('chat.executePlanPrompt'));
   };
 
   const exportConversation = async (format: 'markdown' | 'json') => {
@@ -2350,7 +2485,7 @@ export function ChatPage() {
       anchor.remove();
       URL.revokeObjectURL(url);
     } catch (reason: any) {
-      setError(reason?.message ?? '导出失败');
+      setError(reason?.message ?? t('chat.error.export'));
     }
   };
 
@@ -2439,7 +2574,7 @@ export function ChatPage() {
               }}
             />
           ) : conversation ? (
-            <button className="chat-title" onClick={startEditTitle} title="点击重命名">
+            <button className="chat-title" onClick={startEditTitle} title={t('chat.header.renameHint')}>
               {conversation.title}
             </button>
           ) : (
@@ -2451,14 +2586,14 @@ export function ChatPage() {
           <button
             className={`ws-chip ${currentWorkspace ? 'has-ws' : ''}`}
             onClick={() => setWorkspaceModalOpen(true)}
-            title={currentWorkspace?.path ?? '选择工作区'}
+            title={currentWorkspace?.path ?? t('chat.header.chooseWorkspace')}
           >
             <Icon name="folder" size={14} />
-            <span>{currentWorkspace ? currentWorkspace.name : '选择工作区'}</span>
+            <span>{currentWorkspace ? currentWorkspace.name : t('chat.header.chooseWorkspace')}</span>
           </button>
           {currentWorkspace && (
-            <button className="link-btn" onClick={() => setFilePanelOpen(true)} title="文件面板">
-              文件
+            <button className="link-btn" onClick={() => setFilePanelOpen(true)} title={t('chat.header.filePanel')}>
+              {t('chat.header.files')}
             </button>
           )}
           {conversation && (
@@ -2466,16 +2601,16 @@ export function ChatPage() {
               <button
                 className="link-btn"
                 onClick={() => void exportConversation('markdown')}
-                title="导出为 Markdown"
+                title={t('chat.header.exportMdTitle')}
               >
-                导出 MD
+                {t('chat.header.exportMd')}
               </button>
               <button
                 className="link-btn"
                 onClick={() => void exportConversation('json')}
-                title="导出为 JSON"
+                title={t('chat.header.exportJsonTitle')}
               >
-                导出 JSON
+                {t('chat.header.exportJson')}
               </button>
             </>
           )}
@@ -2485,7 +2620,7 @@ export function ChatPage() {
       {error && (
         <div className="error-banner">
           <span>{error}</span>
-          <button onClick={() => setError('')} title="关闭">
+          <button onClick={() => setError('')} title={t('common.close')}>
             <Icon name="close" size={14} />
           </button>
         </div>
@@ -2493,7 +2628,7 @@ export function ChatPage() {
       {notice && (
         <div className="test-result ok chat-notice">
           <span>{notice}</span>
-          <button onClick={() => setNotice('')} title="关闭">
+          <button onClick={() => setNotice('')} title={t('common.close')}>
             <Icon name="close" size={13} />
           </button>
         </div>
@@ -2502,7 +2637,7 @@ export function ChatPage() {
       <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="chat-column">
           {!ready ? (
-            <div className="chat-loading">正在加载…</div>
+            <div className="chat-loading">{t('chat.loading')}</div>
           ) : models.length === 0 ? (
             <div className="chat-welcome">
               <div className="welcome-mark">
@@ -2515,7 +2650,7 @@ export function ChatPage() {
               </Link>
             </div>
           ) : activeId && !detail ? (
-            <div className="chat-loading">正在加载会话…</div>
+            <div className="chat-loading">{t('chat.loadingConversation')}</div>
           ) : showWelcome ? (
             <div className="chat-welcome">
               <div className="welcome-mark">
@@ -2533,7 +2668,7 @@ export function ChatPage() {
                     className={`template-chip ${templateCategory === category.id ? 'active' : ''}`}
                     onClick={() => setTemplateCategory(category.id)}
                   >
-                    {pickText(category.label, lang)}
+                    {t(category.labelKey)}
                   </button>
                 ))}
               </div>
@@ -2543,12 +2678,12 @@ export function ChatPage() {
                     <button
                       key={item.id}
                       className="template-card"
-                      onClick={() => pickStarter(pickText(item.prompt, lang))}
-                      title={pickText(item.description, lang)}
+                      onClick={() => pickStarter(t(item.promptKey))}
+                      title={t(item.descriptionKey)}
                     >
                       <span className="template-card-main">
-                        <span className="template-card-title">{pickText(item.title, lang)}</span>
-                        <span className="template-card-desc">{pickText(item.description, lang)}</span>
+                        <span className="template-card-title">{t(item.titleKey)}</span>
+                        <span className="template-card-desc">{t(item.descriptionKey)}</span>
                       </span>
                       <Icon name="chevron" size={14} />
                     </button>
@@ -2596,7 +2731,7 @@ export function ChatPage() {
 
       <div className="composer-wrap">
         {slashCandidates.length > 0 && (
-          <div className="mention-popover slash-popover" role="listbox" aria-label="斜杠命令">
+          <div className="mention-popover slash-popover" role="listbox" aria-label={t('chat.slash.aria')}>
             {slashCandidates.map((candidate, index) => (
               <button
                 key={candidate.key}
@@ -2617,7 +2752,9 @@ export function ChatPage() {
                 <span className="mention-hint">
                   {candidate.scope === 'builtin'
                     ? candidate.description
-                    : `${candidate.scope === 'project' ? '项目' : '用户'}命令 · ${candidate.description}`}
+                    : candidate.scope === 'project'
+                      ? t('chat.slash.projectCommand', { description: candidate.description })
+                      : t('chat.slash.userCommand', { description: candidate.description })}
                 </span>
               </button>
             ))}
@@ -2628,7 +2765,7 @@ export function ChatPage() {
             ref={mentionPopoverRef}
             className="mention-popover mention-anchored"
             role="listbox"
-            aria-label="引用内容"
+            aria-label={t('chat.mention.aria')}
             style={
               mentionPosition
                 ? {
@@ -2641,8 +2778,8 @@ export function ChatPage() {
             }
           >
             <div className="mention-popover-head">
-              <strong>引用到对话</strong>
-              <span>↑↓ 选择 · Enter 插入 · Esc 关闭</span>
+              <strong>{t('chat.mention.panelTitle')}</strong>
+              <span>{t('chat.mention.panelHint')}</span>
             </div>
             <div className="mention-list">
               {mentionCandidates.map((candidate, index) => (
@@ -2659,7 +2796,7 @@ export function ChatPage() {
                   }}
                 >
                   <span className="mention-label">{candidate.label}</span>
-                  <span className={`mention-hint mention-kind-${candidate.hint === '文件' ? 'file' : candidate.hint === '知识库' ? 'kb' : candidate.hint === '会话' ? 'conv' : 'memory'}`}>
+                  <span className={`mention-hint mention-kind-${candidate.kind}`}>
                     {candidate.hint}
                   </span>
                 </button>
@@ -2672,7 +2809,7 @@ export function ChatPage() {
             ref={contextPopoverRef}
             className="context-popover context-popover-fixed"
             role="dialog"
-            aria-label="上下文窗口设置"
+            aria-label={t('chat.contextPopover.aria')}
             style={
               contextPosition
                 ? {
@@ -2686,15 +2823,15 @@ export function ChatPage() {
           >
             <div className="context-popover-head">
               <div>
-                <strong>上下文窗口</strong>
-                <span>设置会保存到当前对话</span>
+                <strong>{t('chat.contextPopover.title')}</strong>
+                <span>{t('chat.contextPopover.subtitle')}</span>
               </div>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setContextOpen(false)}
-                title="关闭"
-                aria-label="关闭上下文设置"
+                title={t('common.close')}
+                aria-label={t('chat.contextPopover.closeAria')}
               >
                 <Icon name="close" size={12} />
               </button>
@@ -2702,24 +2839,27 @@ export function ChatPage() {
 
             <div className="context-window-summary">
               <div>
-                <span>当前窗口</span>
-                <strong>{contextWindowTokens > 0 ? formatTokenWithUnit(contextWindowTokens) : '未配置模型'}</strong>
+                <span>{t('chat.contextPopover.currentWindow')}</span>
+                <strong>{contextWindowTokens > 0 ? formatTokenWithUnit(contextWindowTokens, t, locale) : t('chat.contextPopover.noModel')}</strong>
               </div>
               <span className={`context-window-status ${contextWindowOverride !== null ? 'overridden' : ''}`}>
                 {contextWindowOverride !== null
-                  ? '已自定义'
-                  : `跟随模型${selectedModel ? ` · ${formatTokenUnit(selectedModel.contextWindow)}` : ''}`}
+                  ? t('chat.contextPopover.customized')
+                  : t('chat.contextPopover.followModel', {
+                      value: selectedModel ? ` · ${formatTokenUnit(selectedModel.contextWindow)}` : '',
+                    })}
               </span>
             </div>
 
-            <div className="context-preset-grid" role="group" aria-label="快速选择上下文窗口">
+            <div className="context-preset-grid" role="group" aria-label={t('chat.contextPopover.quickSelect')}>
               {CONTEXT_PRESETS.map((preset) => {
                 const active =
                   (preset.value === null && contextWindowOverride === null) ||
                   (preset.value !== null && contextWindowOverride === preset.value);
+                const label = preset.labelKey ? t(preset.labelKey) : preset.label ?? '';
                 return (
                   <button
-                    key={preset.label}
+                    key={preset.value ?? 'model-default'}
                     type="button"
                     className={`context-preset ${active ? 'active' : ''} ${
                       preset.value === 1_000_000 ? 'featured' : ''
@@ -2727,8 +2867,8 @@ export function ChatPage() {
                     onClick={() => void saveContextWindow(preset.value)}
                     aria-pressed={active}
                   >
-                    <strong>{preset.label}</strong>
-                    {preset.hint && <span>{preset.hint}</span>}
+                    <strong>{label}</strong>
+                    {preset.hintKey && <span>{t(preset.hintKey)}</span>}
                   </button>
                 );
               })}
@@ -2738,13 +2878,14 @@ export function ChatPage() {
               selectedModel &&
               contextWindowOverride > selectedModel.contextWindow && (
                 <div className="context-window-warning">
-                  高于模型标称窗口 {formatTokenUnit(selectedModel.contextWindow)}。Harness
-                  会按当前值管理上下文预算，实际可用长度仍取决于模型服务。
+                  {t('chat.contextPopover.highWarning', {
+                    window: formatTokenUnit(selectedModel.contextWindow),
+                  })}
                 </div>
               )}
 
             <div className="context-window-row">
-              <span>自定义窗口（tokens）</span>
+              <span>{t('chat.contextPopover.customLabel')}</span>
               <div className="context-window-input">
                 <input
                   type="number"
@@ -2760,14 +2901,14 @@ export function ChatPage() {
                     }
                   }}
                   placeholder={String(selectedModel?.contextWindow ?? '')}
-                  aria-label="上下文窗口覆盖"
+                  aria-label={t('chat.contextPopover.overrideAria')}
                 />
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => void saveContextWindow()}>
-                  应用
+                  {t('chat.contextPopover.apply')}
                 </button>
                 {contextWindowOverride !== null && (
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => void saveContextWindow(null)}>
-                    还原
+                    {t('chat.contextPopover.reset')}
                   </button>
                 )}
               </div>
@@ -2777,45 +2918,51 @@ export function ChatPage() {
               latestPlan.windowTokens === contextWindowTokens ? (
                 <>
                   <div className="context-popover-total">
-                    上次运行：{formatTokens(latestPlan.totalTokens)} / {formatTokens(latestPlan.inputBudget)} tokens
-                    · {formatContextPercentage(latestPlan.percentage, latestPlan.totalTokens > 0)}
+                    {t('chat.contextPopover.lastRun', {
+                      used: formatTokens(latestPlan.totalTokens),
+                      budget: formatTokens(latestPlan.inputBudget),
+                    })}
+                    {' · '}
+                    {formatContextPercentage(latestPlan.percentage, latestPlan.totalTokens > 0)}
                   </div>
                   <div className="context-breakdown">
                     <div>
-                      <span>系统提示</span>
+                      <span>{t('chat.contextPopover.systemPrompt')}</span>
                       <strong>{formatTokens(latestPlan.systemTokens)}</strong>
                     </div>
                     <div>
-                      <span>记忆</span>
+                      <span>{t('chat.contextPopover.memory')}</span>
                       <strong>{formatTokens(latestPlan.memoryTokens)}</strong>
                     </div>
                     <div>
-                      <span>知识库</span>
+                      <span>{t('chat.contextPopover.knowledge')}</span>
                       <strong>{formatTokens(latestPlan.knowledgeTokens)}</strong>
                     </div>
                     <div>
-                      <span>工具定义</span>
+                      <span>{t('chat.contextPopover.tools')}</span>
                       <strong>{formatTokens(latestPlan.toolTokens)}</strong>
                     </div>
                     <div>
-                      <span>历史消息</span>
+                      <span>{t('chat.contextPopover.history')}</span>
                       <strong>{formatTokens(latestPlan.historyTokens)}</strong>
                     </div>
                   </div>
                 </>
               ) : (
                 <div className="context-stale-note">
-                  上次运行使用 {formatTokenUnit(latestPlan.windowTokens)} 窗口；发送下一条消息后将按{' '}
-                  {formatTokenUnit(contextWindowTokens)} 重新计算上下文。
+                  {t('chat.contextPopover.stale', {
+                    old: formatTokenUnit(latestPlan.windowTokens),
+                    next: formatTokenUnit(contextWindowTokens),
+                  })}
                 </div>
               )
             ) : (
-              <div className="empty-state compact">发送一条消息后显示上下文构成</div>
+              <div className="empty-state compact">{t('chat.contextPopover.emptyUsage')}</div>
             )}
 
             {conversation?.summary && (
               <div className="context-summary">
-                <span>当前历史摘要</span>
+                <span>{t('chat.contextPopover.currentSummary')}</span>
                 <p>{conversation.summary}</p>
               </div>
             )}
@@ -2824,57 +2971,57 @@ export function ChatPage() {
               <>
                 <div className="context-option-row">
                   <span>
-                    本对话自动记忆
-                    <small>关闭后对话结束不再提炼新记忆</small>
+                    {t('chat.contextPopover.autoMemory')}
+                    <small>{t('chat.contextPopover.autoMemoryHint')}</small>
                   </span>
                   <button
                     type="button"
                     className={`btn btn-sm ${conversation.memoryMode === 'off' ? 'btn-ghost' : 'btn-primary'}`}
                     onClick={() => void toggleMemoryMode()}
                   >
-                    {conversation.memoryMode === 'off' ? '已关闭' : '已开启'}
+                    {conversation.memoryMode === 'off' ? t('common.disabled') : t('common.enabled')}
                   </button>
                 </div>
                 <div className="context-option-row">
                   <span>
-                    云端模型可读记忆
-                    <small>关闭后使用云端模型时不召回本地记忆</small>
+                    {t('chat.contextPopover.cloudMemory')}
+                    <small>{t('chat.contextPopover.cloudMemoryHint')}</small>
                   </span>
                   <button
                     type="button"
                     className={`btn btn-sm ${conversation.allowMemoryToCloud ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => void toggleAllowMemory()}
                   >
-                    {conversation.allowMemoryToCloud ? '允许' : '禁止'}
+                    {conversation.allowMemoryToCloud ? t('chat.contextPopover.allow') : t('chat.contextPopover.deny')}
                   </button>
                 </div>
                 <div className="context-option-row">
                   <span>
-                    云端模型可读知识库
-                    <small>关闭后使用云端模型时不召回本地知识库</small>
+                    {t('chat.contextPopover.cloudKnowledge')}
+                    <small>{t('chat.contextPopover.cloudKnowledgeHint')}</small>
                   </span>
                   <button
                     type="button"
                     className={`btn btn-sm ${conversation.allowKnowledgeToCloud ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => void toggleAllowKnowledge()}
                   >
-                    {conversation.allowKnowledgeToCloud ? '允许' : '禁止'}
+                    {conversation.allowKnowledgeToCloud ? t('chat.contextPopover.allow') : t('chat.contextPopover.deny')}
                   </button>
                 </div>
                 <details className="context-kb">
                   <summary>
-                    知识库挂载：
+                    {t('chat.contextPopover.kbMount')}
                     {conversation.knowledgeBaseIds === null
-                      ? '跟随助手'
+                      ? t('chat.contextPopover.followAssistant')
                       : conversation.knowledgeBaseIds.length === 0
-                        ? '不挂载'
-                        : `${conversation.knowledgeBaseIds.length} 个`}
+                        ? t('chat.contextPopover.noMount')
+                        : t('chat.contextPopover.mountCount', { count: conversation.knowledgeBaseIds.length })}
                   </summary>
                   <div className="context-kb-list">
                     <button type="button" className="link-btn" onClick={() => void setKnowledgeMount(null)}>
-                      恢复为跟随助手
+                      {t('chat.contextPopover.restoreFollow')}
                     </button>
-                    {knowledgeBases.length === 0 && <span className="field-hint">还没有知识库</span>}
+                    {knowledgeBases.length === 0 && <span className="field-hint">{t('chat.contextPopover.noKnowledge')}</span>}
                     {knowledgeBases.map((kb) => {
                       const checked = (conversation.knowledgeBaseIds ?? []).includes(kb.id);
                       return (
@@ -2896,7 +3043,7 @@ export function ChatPage() {
                     onClick={() => void compactContext()}
                     disabled={compacting}
                   >
-                    {compacting ? '压缩中…' : '压缩上下文'}
+                    {compacting ? t('chat.contextPopover.compacting') : t('chat.contextPopover.compact')}
                   </button>
                 </div>
               </>
@@ -2931,15 +3078,23 @@ export function ChatPage() {
                 value={displayedReasoningEffort}
                 options={
                   reasoningSupported
-                    ? REASONING_OPTIONS
-                    : [{ value: 'auto', label: '推理 · 不支持', hint: '模型未开启推理能力' }]
+                    ? REASONING_OPTIONS.map((option) => ({
+                        value: option.value,
+                        label: t(option.labelKey),
+                        hint: t(option.hintKey),
+                      }))
+                    : [{
+                        value: 'auto',
+                        label: t('chat.composer.reasoningUnsupported'),
+                        hint: t('chat.composer.reasoningUnsupportedHint'),
+                      }]
                 }
                 onChange={(value) => void changeReasoningEffort(value as ReasoningEffort)}
-                ariaLabel="推理强度"
+                ariaLabel={t('chat.composer.reasoningAria')}
                 title={
                   reasoningSupported
-                    ? `推理强度：${REASONING_LABELS[reasoningEffort]} · 通过 reasoning_effort 传给模型`
-                    : '当前模型未标记推理能力，可在 设置 → 模型 中开启'
+                    ? t('chat.composer.reasoningTitle', { value: reasoningLabel(reasoningEffort, t) })
+                    : t('chat.composer.reasoningOffTitle')
                 }
                 disabled={running || !reasoningSupported}
                 leading={<Icon name="brain" size={13} />}
@@ -2947,13 +3102,13 @@ export function ChatPage() {
               <Select
                 value={permissionMode}
                 options={[
-                  { value: 'readonly', label: '只读' },
-                  { value: 'ask', label: '每步询问' },
-                  { value: 'auto', label: '自动' },
+                  { value: 'readonly', label: t('chat.composer.permission.readonly') },
+                  { value: 'ask', label: t('chat.composer.permission.ask') },
+                  { value: 'auto', label: t('chat.composer.permission.auto') },
                 ]}
                 onChange={(value) => void changePermissionMode(value as 'readonly' | 'ask' | 'auto')}
-                ariaLabel="权限模式"
-                title="权限模式：只读 / 每步询问 / 自动"
+                ariaLabel={t('chat.composer.permissionAria')}
+                title={t('chat.composer.permissionTitle')}
                 disabled={running}
               />
               <button
@@ -3013,7 +3168,7 @@ export function ChatPage() {
             void (async () => {
               await refreshWorkspaces();
               await selectWorkspace(created);
-              setNotice(`已创建工作树并切换工作区：${created.name}`);
+              setNotice(t('chat.notice.worktreeCreated', { name: created.name }));
             })();
           }}
         />

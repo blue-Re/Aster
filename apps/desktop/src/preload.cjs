@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktopRuntime', {
   platform: process.platform,
   version: process.versions.electron,
   apiBaseUrl: apiArg ? apiArg.slice('--harness-api='.length) : undefined,
+  setLanguage: (lang) => ipcRenderer.invoke('harness:language:set', lang),
   // 模型 API Key 交给主进程用 safeStorage（OS Keychain）加密保存
   saveSecret: (modelId, apiKey) => ipcRenderer.invoke('harness:secret:set', modelId, apiKey),
   deleteSecret: (modelId) => ipcRenderer.invoke('harness:secret:delete', modelId),

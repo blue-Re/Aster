@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Icon } from './icons';
+import { useI18n } from '../lib/i18n';
 
 export type SelectOption = { value: string; label: string; hint?: string; disabled?: boolean };
 
@@ -23,7 +24,7 @@ export function Select({
   onChange,
   ariaLabel,
   title,
-  placeholder = '请选择',
+  placeholder,
   className = '',
   variant = 'pill',
   size = 'md',
@@ -42,6 +43,8 @@ export function Select({
   disabled?: boolean;
   leading?: ReactNode;
 }) {
+  const { t } = useI18n();
+  const effectivePlaceholder = placeholder ?? t('common.choose');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [dropUp, setDropUp] = useState(false);
@@ -164,7 +167,7 @@ export function Select({
       >
         {leading ? <span className="select-leading">{leading}</span> : null}
         <span className={`select-value ${selected ? '' : 'is-placeholder'}`}>
-          {selected ? selected.label : placeholder}
+          {selected ? selected.label : effectivePlaceholder}
         </span>
         <Icon name="chevron" size={12} className="select-chevron" />
       </button>

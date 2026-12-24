@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { api } from '../../api';
 import { Icon } from '../../components/icons';
 import { Select } from '../../components/select';
+import { joinList, localeFor, useI18n, type TranslationKey } from '../../lib/i18n';
 import type {
   CommandInfo,
   McpServer,
@@ -14,12 +15,12 @@ import type {
 
 type Section = 'mcp' | 'skills' | 'commands' | 'rules' | 'plugins';
 
-const SECTIONS: Array<{ id: Section; label: string }> = [
-  { id: 'mcp', label: 'MCP 服务' },
-  { id: 'skills', label: '技能' },
-  { id: 'commands', label: '命令' },
-  { id: 'rules', label: '规则' },
-  { id: 'plugins', label: '插件' },
+const SECTIONS: Array<{ id: Section; labelKey: TranslationKey }> = [
+  { id: 'mcp', labelKey: 'extensions.tab.mcp' },
+  { id: 'skills', labelKey: 'extensions.tab.skills' },
+  { id: 'commands', labelKey: 'extensions.tab.commands' },
+  { id: 'rules', labelKey: 'extensions.tab.rules' },
+  { id: 'plugins', labelKey: 'extensions.tab.plugins' },
 ];
 
 function downloadJsonFile(filename: string, text: string): void {
@@ -73,11 +74,11 @@ function formatHeaders(record: Record<string, string>): string {
     .join('\n');
 }
 
-function formatTime(iso: string | null): string {
+function formatTime(iso: string | null, locale: string): string {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString([], { hour12: false });
+  return date.toLocaleString(locale, { hour12: false });
 }
 
 /* ------------------------------------------------------------------ */
@@ -140,14 +141,22 @@ function mcpTransportPayload(form: McpForm) {
   };
 }
 
-const MCP_STATUS_LABEL: Record<string, string> = {
-  connected: '已连接',
-  error: '连接失败',
-  disabled: '已停用',
-  unknown: '未连接',
+const MCP_STATUS_KEYS: Record<string, TranslationKey> = {
+  connected: 'extensions.mcp.status.connected',
+  error: 'extensions.mcp.status.error',
+  disabled: 'extensions.mcp.status.disabled',
+  unknown: 'extensions.mcp.status.unknown',
 };
 
+type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
+
+function mcpStatusLabel(status: string, t: Translate): string {
+  const key = MCP_STATUS_KEYS[status];
+  return key ? t(key) : status;
+}
+
 function McpSection() {
+  const { t, lang } = useI18n();
   const [servers, setServers] = useState<McpServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -165,11 +174,11 @@ function McpSection() {
       setServers(await api.mcpServers());
       setError('');
     } catch (reason: any) {
-      setError(reason?.message ?? '加载 MCP 服务失败');
+      setError(reason?.message ?? t('extensions.mcp.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -181,10 +190,16 @@ function McpSection() {
     try {
       const result = await api.refreshMcpServer(id);
       await load();
-      if (result.ok) setNotice(`已刷新：${result.server?.name ?? ''}（${result.server?.tools.length ?? 0} 个工具）`);
-      else setError(result.error ?? '刷新失败');
+      if (result.ok) {
+        setNotice(
+          t('extensions.mcp.refreshed', {
+            name: result.server?.name ?? '',
+            count: result.server?.tools.length ?? 0,
+          }),
+        );
+      } else setError(result.error ?? t('extensions.mcp.refreshFailed'));
     } catch (reason: any) {
-      setError(reason?.message ?? '刷新失败');
+      setError(reason?.message ?? t('extensions.mcp.refreshFailed'));
     } finally {
       setBusyId('');
     }
@@ -197,21 +212,21 @@ function McpSection() {
       await api.updateMcpServer(server.id, { enabled: !server.enabled });
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '更新失败');
+      setError(reason?.message ?? t('extensions.mcp.updateFailed'));
     } finally {
       setBusyId('');
     }
   };
 
   const removeOne = async (server: McpServer) => {
-    if (!window.confirm(`删除 MCP 服务「${server.name}」？`)) return;
+    if (!window.confirm(t('extensions.mcp.deleteConfirm', { name: server.name }))) return;
     setBusyId(server.id);
     try {
       await api.deleteMcpServer(server.id);
       await load();
-      setNotice(`已删除：${server.name}`);
+      setNotice(t('extensions.mcp.deleted', { name: server.name }));
     } catch (reason: any) {
-      setError(reason?.message ?? '删除失败');
+      setError(reason?.message ?? t('extensions.mcp.deleteFailed'));
     } finally {
       setBusyId('');
     }
@@ -235,11 +250,13 @@ function McpSection() {
       const saved = form.id ? await api.updateMcpServer(form.id, payload) : await api.createMcpServer(payload);
       setForm(null);
       await load();
-      if (saved.status === 'connected') setNotice(`已保存并连接：${saved.name}（${saved.tools.length} 个工具）`);
-      else if (saved.status === 'error') setError(`已保存，但连接失败：${saved.lastError ?? '未知错误'}`);
-      else setNotice(`已保存：${saved.name}`);
+      if (saved.status === 'connected') {
+        setNotice(t('extensions.mcp.savedConnected', { name: saved.name, count: saved.tools.length }));
+      } else if (saved.status === 'error') {
+        setError(t('extensions.mcp.savedConnectFailed', { error: saved.lastError ?? t('common.unknownError') }));
+      } else setNotice(t('extensions.mcp.saved', { name: saved.name }));
     } catch (reason: any) {
-      setError(reason?.message ?? '保存失败');
+      setError(reason?.message ?? t('extensions.mcp.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -253,7 +270,7 @@ function McpSection() {
       const result = await api.testMcpServer(mcpTransportPayload(form));
       setTestResult(result);
     } catch (reason: any) {
-      setTestResult({ ok: false, error: reason?.message ?? '测试失败' });
+      setTestResult({ ok: false, error: reason?.message ?? t('extensions.mcp.testFailed') });
     } finally {
       setTesting(false);
     }
@@ -264,11 +281,11 @@ function McpSection() {
     try {
       const result = await api.readMcpResource(server.id, uri);
       const text = result.contents
-        .map((item) => item.text ?? `[二进制内容 ${item.mimeType ?? ''}，${item.blob?.length ?? 0} base64 字符]`)
+        .map((item) => item.text ?? t('extensions.mcp.binaryContent', { mime: item.mimeType ?? '', count: item.blob?.length ?? 0 }))
         .join('\n\n');
       setResourceView({ server: server.name, uri, text: text.slice(0, 20_000) });
     } catch (reason: any) {
-      setResourceError(reason?.message ?? '读取资源失败');
+      setResourceError(reason?.message ?? t('extensions.mcp.readResourceFailed'));
     }
   };
 
@@ -276,16 +293,12 @@ function McpSection() {
     <div className="stack">
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">MCP 服务</h2>
+          <h2 className="panel-title">{t('extensions.mcp.title')}</h2>
           <button className="btn btn-primary btn-sm" onClick={openCreate}>
-            <Icon name="plus" size={14} /> 新增服务
+            <Icon name="plus" size={14} /> {t('extensions.mcp.addService')}
           </button>
         </div>
-        <p className="panel-sub panel-sub-block">
-          接入 MCP（Model Context Protocol）服务端，stdio 子进程与 Streamable HTTP 都支持。启用后服务端工具会自动进入所有助手的工具列表（
-          <span className="mono">mcp__服务名__工具名</span>
-          ）；调用遵循当前对话的权限模式：只读 → 拒绝，每步询问 → 逐次审批，自动 → 直接放行。
-        </p>
+        <p className="panel-sub panel-sub-block">{t('extensions.mcp.intro')}</p>
         {error && (
           <div className="test-result err">
             <span>{error}</span>
@@ -297,11 +310,9 @@ function McpSection() {
           </div>
         )}
         {loading ? (
-          <div className="empty-state compact">正在加载 MCP 服务…</div>
+          <div className="empty-state compact">{t('extensions.mcp.loading')}</div>
         ) : servers.length === 0 && !form ? (
-          <div className="empty-state compact">
-            还没有 MCP 服务。点击「新增服务」，例如用 <span className="mono">npx -y @modelcontextprotocol/server-filesystem /path</span> 启动官方文件系统服务。
-          </div>
+          <div className="empty-state compact">{t('extensions.mcp.empty')}</div>
         ) : (
           <div className="row-list">
             {servers.map((server) => (
@@ -309,22 +320,27 @@ function McpSection() {
                 <div className="row-main">
                   <div className="row-title">
                     <span>{server.name}</span>
-                    <span className={`status-pill ${server.status}`}>{MCP_STATUS_LABEL[server.status] ?? server.status}</span>
+                    <span className={`status-pill ${server.status}`}>{mcpStatusLabel(server.status, t)}</span>
                     <span className="row-tag">{server.transport === 'stdio' ? 'stdio' : 'HTTP'}</span>
-                    {!server.enabled && <span className="row-tag">已停用</span>}
+                    {!server.enabled && <span className="row-tag">{t('common.disabled')}</span>}
                   </div>
                   <div className="row-sub">
                     {server.transport === 'stdio'
                       ? [server.command, ...server.args].filter(Boolean).join(' ')
                       : server.url}{' '}
-                    · {server.tools.length} 个工具 · {server.resources.length} 个资源
-                    {server.lastConnectedAt ? ` · 最近连接 ${formatTime(server.lastConnectedAt)}` : ''}
+                    · {t('extensions.mcp.toolsResources', { tools: server.tools.length, resources: server.resources.length })}
+                    {server.lastConnectedAt
+                      ? t('extensions.mcp.lastConnected', { time: formatTime(server.lastConnectedAt, localeFor(lang)) })
+                      : ''}
                   </div>
-                  {server.lastError && <div className="row-sub danger-text">错误：{server.lastError}</div>}
+                  {server.lastError && <div className="row-sub danger-text">{t('extensions.mcp.errorPrefix', { error: server.lastError })}</div>}
                   {(server.tools.length > 0 || server.resources.length > 0) && (
                     <details className="sub-details">
                       <summary>
-                        查看 {server.tools.length} 个工具 / {server.resources.length} 个资源
+                        {t('extensions.mcp.viewToolsResources', {
+                          tools: server.tools.length,
+                          resources: server.resources.length,
+                        })}
                       </summary>
                       {server.tools.length > 0 && (
                         <ul className="plain-list">
@@ -338,7 +354,7 @@ function McpSection() {
                       )}
                       {server.resources.length > 0 && (
                         <>
-                          <div className="sub-details-title">资源</div>
+                          <div className="sub-details-title">{t('extensions.mcp.resources')}</div>
                           <ul className="plain-list">
                             {server.resources.map((resource) => (
                               <li key={resource.uri}>
@@ -346,7 +362,7 @@ function McpSection() {
                                   className="link-btn"
                                   type="button"
                                   onClick={() => void readResource(server, resource.uri)}
-                                  title="读取资源内容"
+                                  title={t('extensions.mcp.readResourceTitle')}
                                 >
                                   {resource.name || resource.uri}
                                 </button>{' '}
@@ -365,7 +381,7 @@ function McpSection() {
                       <div className="resource-view-head">
                         <span className="mono">{resourceView.uri}</span>
                         <button className="link-btn" onClick={() => setResourceView(null)}>
-                          收起
+                          {t('extensions.mcp.collapse')}
                         </button>
                       </div>
                       <pre>{resourceView.text}</pre>
@@ -377,12 +393,12 @@ function McpSection() {
                     className="btn btn-ghost btn-sm"
                     onClick={() => void refreshOne(server.id)}
                     disabled={busyId === server.id || !server.enabled}
-                    title="重新连接并刷新工具 / 资源缓存"
+                    title={t('extensions.mcp.reconnectTitle')}
                   >
-                    {busyId === server.id ? '处理中…' : '刷新'}
+                    {busyId === server.id ? t('extensions.mcp.processing') : t('common.refresh')}
                   </button>
                   <button className="btn btn-ghost btn-sm" onClick={() => void toggleOne(server)} disabled={busyId === server.id}>
-                    {server.enabled ? '停用' : '启用'}
+                    {server.enabled ? t('common.disable') : t('common.enable')}
                   </button>
                   <button
                     className="btn btn-ghost btn-sm"
@@ -393,10 +409,10 @@ function McpSection() {
                       setNotice('');
                     }}
                   >
-                    编辑
+                    {t('common.edit')}
                   </button>
                   <button className="btn btn-ghost btn-sm danger" onClick={() => void removeOne(server)} disabled={busyId === server.id}>
-                    删除
+                    {t('common.delete')}
                   </button>
                 </div>
               </div>
@@ -408,48 +424,48 @@ function McpSection() {
       {form && (
         <section className="panel-card">
           <div className="panel-head">
-            <h2 className="panel-title">{form.id ? '编辑 MCP 服务' : '新增 MCP 服务'}</h2>
+            <h2 className="panel-title">{form.id ? t('extensions.mcp.editTitle') : t('extensions.mcp.createTitle')}</h2>
             <button className="link-btn" onClick={() => setForm(null)}>
-              取消
+              {t('common.cancel')}
             </button>
           </div>
           <form className="form-grid" onSubmit={save}>
             <label className="field">
-              <span>名称</span>
+              <span>{t('extensions.mcp.name')}</span>
               <input
                 value={form.name}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="例如：filesystem"
+                placeholder={t('extensions.mcp.namePlaceholder')}
                 required
               />
-              <small className="field-hint">工具名会带上这个名称（mcp__filesystem__read_file 这种形式）</small>
+              <small className="field-hint">{t('extensions.mcp.nameHint')}</small>
             </label>
             <label className="field">
-              <span>传输方式</span>
+              <span>{t('extensions.mcp.transport')}</span>
               <Select
                 value={form.transport}
                 options={[
-                  { value: 'stdio', label: 'stdio（本地子进程）' },
-                  { value: 'http', label: 'HTTP（Streamable HTTP）' },
+                  { value: 'stdio', label: t('extensions.mcp.transportStdio') },
+                  { value: 'http', label: t('extensions.mcp.transportHttp') },
                 ]}
                 onChange={(value) => setForm({ ...form, transport: value === 'http' ? 'http' : 'stdio' })}
                 variant="field"
-                ariaLabel="MCP 传输方式"
+                ariaLabel={t('extensions.mcp.transportAria')}
               />
             </label>
             {form.transport === 'stdio' ? (
               <>
                 <label className="field">
-                  <span>启动命令</span>
+                  <span>{t('extensions.mcp.command')}</span>
                   <input
                     value={form.command}
                     onChange={(event) => setForm({ ...form, command: event.target.value })}
-                    placeholder="例如：npx"
+                    placeholder={t('extensions.mcp.commandPlaceholder')}
                     required
                   />
                 </label>
                 <label className="field">
-                  <span>参数（每行一个）</span>
+                  <span>{t('extensions.mcp.args')}</span>
                   <textarea
                     rows={3}
                     value={form.argsText}
@@ -458,7 +474,7 @@ function McpSection() {
                   />
                 </label>
                 <label className="field">
-                  <span>环境变量（每行 KEY=VALUE，可选）</span>
+                  <span>{t('extensions.mcp.env')}</span>
                   <textarea
                     rows={2}
                     value={form.envText}
@@ -467,7 +483,7 @@ function McpSection() {
                   />
                 </label>
                 <label className="field">
-                  <span>工作目录（可选）</span>
+                  <span>{t('extensions.mcp.cwd')}</span>
                   <input
                     value={form.cwd}
                     onChange={(event) => setForm({ ...form, cwd: event.target.value })}
@@ -478,7 +494,7 @@ function McpSection() {
             ) : (
               <>
                 <label className="field">
-                  <span>服务 URL</span>
+                  <span>{t('extensions.mcp.serviceUrl')}</span>
                   <input
                     value={form.url}
                     onChange={(event) => setForm({ ...form, url: event.target.value })}
@@ -487,7 +503,7 @@ function McpSection() {
                   />
                 </label>
                 <label className="field">
-                  <span>请求头（每行 Key: Value，可选）</span>
+                  <span>{t('extensions.mcp.headers')}</span>
                   <textarea
                     rows={2}
                     value={form.headersText}
@@ -503,30 +519,34 @@ function McpSection() {
                 checked={form.enabled}
                 onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
               />
-              <span>保存后立即启用并连接</span>
+              <span>{t('extensions.mcp.enableAfterSave')}</span>
             </label>
             {testResult && (
               <div className={`test-result ${testResult.ok ? 'ok' : 'err'}`}>
                 {testResult.ok ? (
                   <span>
-                    连接成功：{testResult.serverInfo?.name ?? 'MCP 服务'} {testResult.serverInfo?.version ?? ''} ·{' '}
-                    {testResult.tools?.length ?? 0} 个工具 · {testResult.resources?.length ?? 0} 个资源 ·{' '}
-                    {testResult.durationMs ?? 0} ms
+                    {t('extensions.mcp.connectSuccess', {
+                      name: testResult.serverInfo?.name ?? t('extensions.mcp.title'),
+                      version: testResult.serverInfo?.version ?? '',
+                      tools: testResult.tools?.length ?? 0,
+                      resources: testResult.resources?.length ?? 0,
+                      duration: testResult.durationMs ?? 0,
+                    })}
                     {testResult.tools && testResult.tools.length > 0
-                      ? `（${testResult.tools.map((tool) => tool.name).join('、')}）`
+                      ? t('extensions.mcp.toolList', { tools: joinList(testResult.tools.map((tool) => tool.name), lang) })
                       : ''}
                   </span>
                 ) : (
-                  <span>连接失败：{testResult.error ?? '未知错误'}</span>
+                  <span>{t('extensions.mcp.connectFailed', { error: testResult.error ?? t('common.unknownError') })}</span>
                 )}
               </div>
             )}
             <div className="form-actions">
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => void test()} disabled={testing}>
-                {testing ? '测试中…' : '测试连接'}
+                {testing ? t('common.testing') : t('extensions.mcp.testConnection')}
               </button>
               <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-                {saving ? '保存中…' : '保存'}
+                {saving ? t('common.saving') : t('common.save')}
               </button>
             </div>
           </form>
@@ -541,6 +561,7 @@ function McpSection() {
 /* ------------------------------------------------------------------ */
 
 function SkillsSection({ workspaceId }: { workspaceId: string }) {
+  const { t, lang } = useI18n();
   const [skills, setSkills] = useState<SkillInfo[]>([]);
   const [userDir, setUserDir] = useState('');
   const [loading, setLoading] = useState(true);
@@ -559,11 +580,11 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
       setUserDir(result.userDir);
       setError('');
     } catch (reason: any) {
-      setError(reason?.message ?? '加载技能失败');
+      setError(reason?.message ?? t('extensions.skills.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [workspaceId, t]);
 
   useEffect(() => {
     setLoading(true);
@@ -576,21 +597,21 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
       await api.toggleSkill(skill.id, !skill.enabled);
       await load();
     } catch (reason: any) {
-      setError(reason?.message ?? '切换技能失败');
+      setError(reason?.message ?? t('extensions.skills.toggleFailed'));
     } finally {
       setBusyId('');
     }
   };
 
   const remove = async (skill: SkillInfo) => {
-    if (!window.confirm(`删除技能「${skill.name}」？会删除目录 ${skill.dir}`)) return;
+    if (!window.confirm(t('extensions.skills.deleteConfirm', { name: skill.name, dir: skill.dir }))) return;
     setBusyId(skill.id);
     try {
       await api.deleteSkill(skill.id);
       await load();
-      setNotice(`已删除技能：${skill.name}`);
+      setNotice(t('extensions.skills.deleted', { name: skill.name }));
     } catch (reason: any) {
-      setError(reason?.message ?? '删除技能失败');
+      setError(reason?.message ?? t('extensions.skills.deleteFailed'));
     } finally {
       setBusyId('');
     }
@@ -611,26 +632,22 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
       setDescription('');
       setContent('');
       await load();
-      setNotice(`已创建技能：${created.name}`);
+      setNotice(t('extensions.skills.created', { name: created.name }));
     } catch (reason: any) {
-      setError(reason?.message ?? '创建技能失败');
+      setError(reason?.message ?? t('extensions.skills.createFailed'));
     }
   };
 
   return (
     <section className="panel-card">
       <div className="panel-head">
-        <h2 className="panel-title">技能（SKILL.md）</h2>
+        <h2 className="panel-title">{t('extensions.skills.title')}</h2>
         <button className="btn btn-primary btn-sm" onClick={() => setFormOpen((value) => !value)}>
-          <Icon name="plus" size={14} /> 新建技能
+          <Icon name="plus" size={14} /> {t('extensions.skills.new')}
         </button>
       </div>
       <p className="panel-sub panel-sub-block">
-        扫描用户级目录 <span className="mono">{userDir || '<dataDir>/skills'}</span> 与项目级目录{' '}
-        <span className="mono">&lt;工作区&gt;/.agent-harness/skills</span>、
-        <span className="mono">&lt;工作区&gt;/.claude/skills</span> 下的 <span className="mono">&lt;name&gt;/SKILL.md</span>
-        （YAML frontmatter 里的 name / description 会被读取）。系统提示只注入启用技能的目录，模型匹配后调用{' '}
-        <span className="mono">load_skill</span> 按需加载正文。
+        {t('extensions.skills.intro', { userDir: userDir || '<dataDir>/skills' })}
       </p>
       {error && (
         <div className="test-result err">
@@ -643,11 +660,10 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
         </div>
       )}
       {loading ? (
-        <div className="empty-state compact">正在扫描技能…</div>
+        <div className="empty-state compact">{t('extensions.skills.loading')}</div>
       ) : skills.length === 0 ? (
         <div className="empty-state compact">
-          还没有技能。可以在 <span className="mono">{userDir || '<dataDir>/skills'}</span> 下创建{' '}
-          <span className="mono">&lt;name&gt;/SKILL.md</span>，或用上面的「新建技能」。
+          {t('extensions.skills.empty', { userDir: userDir || '<dataDir>/skills' })}
         </div>
       ) : (
         <div className="row-list">
@@ -656,12 +672,12 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
               <div className="row-main">
                 <div className="row-title">
                   <span>{skill.name}</span>
-                  <span className="row-tag">{skill.scope === 'user' ? '用户级' : '项目级'}</span>
+                  <span className="row-tag">{skill.scope === 'user' ? t('extensions.scope.user') : t('extensions.scope.project')}</span>
                   {skill.source === 'claude' && <span className="row-tag">.claude</span>}
-                  {!skill.enabled && <span className="row-tag">已停用</span>}
+                  {!skill.enabled && <span className="row-tag">{t('common.disabled')}</span>}
                 </div>
                 <div className="row-sub">
-                  {skill.description || '（无描述）'} · {skill.chars} 字符 · 更新于 {formatTime(skill.updatedAt)}
+                  {skill.description || t('common.noDescription')} · {t('extensions.charsUpdated', { chars: skill.chars, time: formatTime(skill.updatedAt, localeFor(lang)) })}
                 </div>
                 <div className="row-sub mono muted-text">{skill.path}</div>
               </div>
@@ -671,7 +687,7 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
                   onClick={() => void toggle(skill)}
                   disabled={busyId === skill.id}
                 >
-                  {skill.enabled ? '停用' : '启用'}
+                  {skill.enabled ? t('common.disable') : t('common.enable')}
                 </button>
                 {skill.scope === 'user' && skill.source === 'agent-harness' && (
                   <button
@@ -679,7 +695,7 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
                     onClick={() => void remove(skill)}
                     disabled={busyId === skill.id}
                   >
-                    删除
+                    {t('common.delete')}
                   </button>
                 )}
               </div>
@@ -691,33 +707,33 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
       {formOpen && (
         <form className="form-grid section-form" onSubmit={create}>
           <label className="field">
-            <span>技能名（目录名，只能包含字母数字 . _ -）</span>
+            <span>{t('extensions.skills.nameLabel')}</span>
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder="code-review" required />
           </label>
           <label className="field">
-            <span>描述（模型靠它判断何时加载）</span>
+            <span>{t('extensions.skills.descLabel')}</span>
             <input
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="例如：按团队规范做代码审查"
+              placeholder={t('extensions.skills.descPlaceholder')}
             />
           </label>
           <label className="field">
-            <span>技能指令（SKILL.md 正文）</span>
+            <span>{t('extensions.skills.contentLabel')}</span>
             <textarea
               rows={6}
               value={content}
               onChange={(event) => setContent(event.target.value)}
-              placeholder={'# 代码审查\n1. 先列出高风险问题…\n2. 给出修复建议…'}
+              placeholder={t('extensions.skills.contentPlaceholder')}
               required
             />
           </label>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFormOpen(false)}>
-              取消
+              {t('common.cancel')}
             </button>
             <button type="submit" className="btn btn-primary btn-sm">
-              创建技能
+              {t('extensions.skills.create')}
             </button>
           </div>
         </form>
@@ -730,16 +746,17 @@ function SkillsSection({ workspaceId }: { workspaceId: string }) {
 /* 自定义命令                                                          */
 /* ------------------------------------------------------------------ */
 
-const BUILTIN_COMMAND_HINTS: Array<[string, string]> = [
-  ['/new', '开始新对话'],
-  ['/compact', '压缩当前对话上下文'],
-  ['/plan [内容]', '切换计划模式，或直接以计划模式发送'],
-  ['/model <模型名>', '切换当前对话模型'],
-  ['/agent <助手名>', '切换当前对话助手'],
-  ['/clear', '清空当前对话历史'],
+const BUILTIN_COMMAND_HINTS: TranslationKey[] = [
+  'extensions.commands.hint.new',
+  'extensions.commands.hint.compact',
+  'extensions.commands.hint.plan',
+  'extensions.commands.hint.model',
+  'extensions.commands.hint.agent',
+  'extensions.commands.hint.clear',
 ];
 
 function CommandsSection({ workspaceId }: { workspaceId: string }) {
+  const { t, lang } = useI18n();
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -755,11 +772,11 @@ function CommandsSection({ workspaceId }: { workspaceId: string }) {
       setCommands(await api.commands(workspaceId || undefined));
       setError('');
     } catch (reason: any) {
-      setError(reason?.message ?? '加载命令失败');
+      setError(reason?.message ?? t('extensions.commands.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [workspaceId, t]);
 
   useEffect(() => {
     setLoading(true);
@@ -783,42 +800,35 @@ function CommandsSection({ workspaceId }: { workspaceId: string }) {
       setArgumentHint('');
       setTemplate('');
       await load();
-      setNotice(`已保存命令：/${saved.name}`);
+      setNotice(t('extensions.commands.saved', { name: saved.name }));
     } catch (reason: any) {
-      setError(reason?.message ?? '保存命令失败');
+      setError(reason?.message ?? t('extensions.commands.saveFailed'));
     }
   };
 
   const remove = async (command: CommandInfo) => {
-    if (!window.confirm(`删除命令 /${command.name}？`)) return;
+    if (!window.confirm(t('extensions.commands.deleteConfirm', { name: command.name }))) return;
     try {
       await api.deleteCommand(command.name);
       await load();
-      setNotice(`已删除命令：/${command.name}`);
+      setNotice(t('extensions.commands.deleted', { name: command.name }));
     } catch (reason: any) {
-      setError(reason?.message ?? '删除命令失败');
+      setError(reason?.message ?? t('extensions.commands.deleteFailed'));
     }
   };
 
   return (
     <section className="panel-card">
       <div className="panel-head">
-        <h2 className="panel-title">斜杠命令</h2>
+        <h2 className="panel-title">{t('extensions.commands.title')}</h2>
         <button className="btn btn-primary btn-sm" onClick={() => setFormOpen((value) => !value)}>
-          <Icon name="plus" size={14} /> 新建命令
+          <Icon name="plus" size={14} /> {t('extensions.commands.new')}
         </button>
       </div>
       <p className="panel-sub panel-sub-block">
-        在输入框键入 <span className="mono">/</span> 弹出命令列表。内置命令：
-        {BUILTIN_COMMAND_HINTS.map(([usage, text], index) => (
-          <span key={usage}>
-            {index > 0 ? '；' : ''}
-            <span className="mono">{usage}</span> {text}
-          </span>
-        ))}
-        。自定义命令是 Markdown 文件：放在 <span className="mono">&lt;dataDir&gt;/commands/</span> 或{' '}
-        <span className="mono">&lt;工作区&gt;/.agent-harness/commands/</span>，正文支持{' '}
-        <span className="mono">$ARGUMENTS</span> 与 <span className="mono">$1…$9</span> 占位符。
+        {t('extensions.commands.intro', {
+          builtins: joinList(BUILTIN_COMMAND_HINTS.map((key) => t(key)), lang),
+        })}
       </p>
       {error && (
         <div className="test-result err">
@@ -831,9 +841,9 @@ function CommandsSection({ workspaceId }: { workspaceId: string }) {
         </div>
       )}
       {loading ? (
-        <div className="empty-state compact">正在加载自定义命令…</div>
+        <div className="empty-state compact">{t('extensions.commands.loading')}</div>
       ) : commands.length === 0 ? (
-        <div className="empty-state compact">还没有自定义命令。点击「新建命令」创建一个，比如 /review 或 /weekly。</div>
+        <div className="empty-state compact">{t('extensions.commands.empty')}</div>
       ) : (
         <div className="row-list">
           {commands.map((command) => (
@@ -842,18 +852,18 @@ function CommandsSection({ workspaceId }: { workspaceId: string }) {
                 <div className="row-title">
                   <span className="mono">/{command.name}</span>
                   {command.argumentHint && <span className="row-desc"> {command.argumentHint}</span>}
-                  <span className="row-tag">{command.scope === 'project' ? '项目级' : '用户级'}</span>
+                  <span className="row-tag">{command.scope === 'project' ? t('extensions.scope.project') : t('extensions.scope.user')}</span>
                 </div>
-                <div className="row-sub">{command.description || '（无描述）'}</div>
+                <div className="row-sub">{command.description || t('common.noDescription')}</div>
                 <details className="sub-details">
-                  <summary>查看模板</summary>
+                  <summary>{t('extensions.commands.viewTemplate')}</summary>
                   <pre className="template-preview">{command.template}</pre>
                 </details>
               </div>
               <div className="row-actions">
                 {command.scope === 'user' && (
                   <button className="btn btn-ghost btn-sm danger" onClick={() => void remove(command)}>
-                    删除
+                    {t('common.delete')}
                   </button>
                 )}
               </div>
@@ -864,41 +874,41 @@ function CommandsSection({ workspaceId }: { workspaceId: string }) {
       {formOpen && (
         <form className="form-grid section-form" onSubmit={save}>
           <label className="field">
-            <span>命令名（输入 /名字 触发）</span>
+            <span>{t('extensions.commands.nameLabel')}</span>
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder="review" required />
           </label>
           <label className="field">
-            <span>描述</span>
+            <span>{t('extensions.commands.descriptionLabel')}</span>
             <input
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="例如：按清单审查当前改动"
+              placeholder={t('extensions.commands.descPlaceholder')}
             />
           </label>
           <label className="field">
-            <span>参数提示（可选）</span>
+            <span>{t('extensions.commands.argumentHintLabel')}</span>
             <input
               value={argumentHint}
               onChange={(event) => setArgumentHint(event.target.value)}
-              placeholder="<文件或目录>"
+              placeholder={t('extensions.commands.argumentHintPlaceholder')}
             />
           </label>
           <label className="field">
-            <span>模板正文（$ARGUMENTS 为全部参数，$1…$9 为位置参数）</span>
+            <span>{t('extensions.commands.templateLabel')}</span>
             <textarea
               rows={6}
               value={template}
               onChange={(event) => setTemplate(event.target.value)}
-              placeholder={'请审查 $ARGUMENTS 的改动：\n1. 先列出风险点\n2. 再给出修复建议'}
+              placeholder={t('extensions.commands.templatePlaceholder')}
               required
             />
           </label>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFormOpen(false)}>
-              取消
+              {t('common.cancel')}
             </button>
             <button type="submit" className="btn btn-primary btn-sm">
-              保存命令
+              {t('extensions.commands.save')}
             </button>
           </div>
         </form>
@@ -912,6 +922,7 @@ function CommandsSection({ workspaceId }: { workspaceId: string }) {
 /* ------------------------------------------------------------------ */
 
 function RulesSection({ workspaceId }: { workspaceId: string }) {
+  const { t, lang } = useI18n();
   const [enabled, setEnabled] = useState(true);
   const [items, setItems] = useState<RuleItem[]>([]);
   const [userPath, setUserPath] = useState('');
@@ -934,11 +945,11 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
       setContent(userRule?.content ?? '');
       setError('');
     } catch (reason: any) {
-      setError(reason?.message ?? '加载规则失败');
+      setError(reason?.message ?? t('extensions.rules.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [workspaceId]);
+  }, [workspaceId, t]);
 
   useEffect(() => {
     setLoading(true);
@@ -951,9 +962,9 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
       await api.setRulesEnabled(next);
       setEnabled(next);
       await load();
-      setNotice(next ? '已开启规则自动注入' : '已关闭规则自动注入');
+      setNotice(next ? t('extensions.rules.enabledNotice') : t('extensions.rules.disabledNotice'));
     } catch (reason: any) {
-      setError(reason?.message ?? '切换失败');
+      setError(reason?.message ?? t('extensions.rules.toggleFailed'));
     }
   };
 
@@ -964,27 +975,26 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
     try {
       await api.saveUserRules(content);
       await load();
-      setNotice('用户规则已保存，将在下一次对话生效');
+      setNotice(t('extensions.rules.savedNotice'));
     } catch (reason: any) {
-      setError(reason?.message ?? '保存规则失败');
+      setError(reason?.message ?? t('extensions.rules.saveFailed'));
     }
   };
 
   return (
     <section className="panel-card">
       <div className="panel-head">
-        <h2 className="panel-title">规则（AGENTS.md）</h2>
+        <h2 className="panel-title">{t('extensions.rules.title')}</h2>
         <button className={`btn btn-sm ${enabled ? 'btn-ghost' : 'btn-primary'}`} onClick={() => void toggle()}>
-          {enabled ? '关闭自动注入' : '开启自动注入'}
+          {enabled ? t('extensions.rules.disableAuto') : t('extensions.rules.enableAuto')}
         </button>
       </div>
       <p className="panel-sub panel-sub-block">
-        编码任务会优先遵守项目级规则；每次运行前自动把用户级规则（<span className="mono">{userPath || '<dataDir>/AGENTS.md'}</span> 与{' '}
-        <span className="mono">&lt;dataDir&gt;/rules/*.md</span>）和项目级规则（
-        <span className="mono">&lt;工作区&gt;/AGENTS.md</span> 与{' '}
-        <span className="mono">&lt;工作区&gt;/.agent-harness/rules/*.md</span>）注入系统提示。当前状态：
-        {enabled ? '已开启' : '已关闭'}
-        {enabled ? ` · 命中 ${items.length} 个文件，共 ${totalChars} 字符` : ''}
+        {t('extensions.rules.intro', {
+          userPath: userPath || '<dataDir>/AGENTS.md',
+          status: enabled ? t('common.enabled') : t('common.disabled'),
+          stats: enabled ? t('extensions.rules.hitStats', { files: items.length, chars: totalChars }) : '',
+        })}
       </p>
       {error && (
         <div className="test-result err">
@@ -997,9 +1007,9 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
         </div>
       )}
       {loading ? (
-        <div className="empty-state compact">正在加载规则…</div>
+        <div className="empty-state compact">{t('extensions.rules.loading')}</div>
       ) : items.length === 0 ? (
-        <div className="empty-state compact">当前没有生效的规则文件。可以在下面编辑用户规则，或在工作区根目录放一个 AGENTS.md。</div>
+        <div className="empty-state compact">{t('extensions.rules.empty')}</div>
       ) : (
         <div className="row-list">
           {items.map((item) => (
@@ -1007,14 +1017,14 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
               <div className="row-main">
                 <div className="row-title">
                   <span>{item.name}</span>
-                  <span className="row-tag">{item.scope === 'user' ? '用户级' : '项目级'}</span>
-                  {item.truncated && <span className="row-tag">已截断</span>}
+                  <span className="row-tag">{item.scope === 'user' ? t('extensions.scope.user') : t('extensions.scope.project')}</span>
+                  {item.truncated && <span className="row-tag">{t('extensions.rules.truncated')}</span>}
                 </div>
                 <div className="row-sub">
-                  {item.chars} 字符 · 更新于 {formatTime(item.updatedAt)} · <span className="mono">{item.path}</span>
+                  {t('extensions.charsUpdated', { chars: item.chars, time: formatTime(item.updatedAt, localeFor(lang)) })} · <span className="mono">{item.path}</span>
                 </div>
                 <details className="sub-details">
-                  <summary>查看内容</summary>
+                  <summary>{t('extensions.rules.viewContent')}</summary>
                   <pre className="template-preview">{item.content}</pre>
                 </details>
               </div>
@@ -1024,14 +1034,14 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
       )}
       <form className="form-grid section-form" onSubmit={save}>
         <label className="field">
-          <span>用户级规则（{userPath || 'AGENTS.md'}）</span>
+          <span>{t('extensions.rules.userRuleLabel', { path: userPath || 'AGENTS.md' })}</span>
           <textarea
             rows={7}
             value={content}
             onChange={(event) => setContent(event.target.value)}
-            placeholder={'例如：\n- 回答用中文，先给结论再给依据\n- 修改代码后必须运行测试\n- 不要臆造不存在的文件或 API'}
+            placeholder={t('extensions.rules.placeholder')}
           />
-          <small className="field-hint">保存后写入用户数据目录，对所有工作区的对话生效（项目级规则请在仓库里放 AGENTS.md）</small>
+          <small className="field-hint">{t('extensions.rules.hint')}</small>
         </label>
         <div className="form-actions">
           {template && (
@@ -1039,14 +1049,14 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={() => {
-                if (!content.trim() || window.confirm('用工程规范模板替换当前编辑器内容？')) setContent(template);
+                if (!content.trim() || window.confirm(t('extensions.rules.replaceConfirm'))) setContent(template);
               }}
             >
-              插入工程规范模板
+              {t('extensions.rules.insertTemplate')}
             </button>
           )}
           <button type="submit" className="btn btn-primary btn-sm">
-            保存用户规则
+            {t('extensions.rules.save')}
           </button>
         </div>
       </form>
@@ -1059,6 +1069,7 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
 /* ------------------------------------------------------------------ */
 
 function PluginsSection() {
+  const { t, lang } = useI18n();
   const [catalog, setCatalog] = useState<PluginCatalogSummary[]>([]);
   const [installed, setInstalled] = useState({ skills: 0, commands: 0 });
   const [loading, setLoading] = useState(true);
@@ -1075,11 +1086,11 @@ function PluginsSection() {
       setInstalled(result.installed);
       setError('');
     } catch (reason: any) {
-      setError(reason?.message ?? '加载插件目录失败');
+      setError(reason?.message ?? t('extensions.plugins.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void load();
@@ -1092,13 +1103,15 @@ function PluginsSection() {
     try {
       const result = await api.installCatalogPlugin(plugin.id);
       await load();
-      setNotice(
-        `已安装「${result.pluginName}」：技能 ${result.installed.skills.join('、') || '无'}；命令 ${
-          result.installed.commands.map((name) => `/${name}`).join('、') || '无'
-        }`,
-      );
+      const skills = result.installed.skills.length
+        ? joinList(result.installed.skills, lang)
+        : t('common.none');
+      const commands = result.installed.commands.length
+        ? joinList(result.installed.commands.map((name) => `/${name}`), lang)
+        : t('common.none');
+      setNotice(t('extensions.plugins.installed', { name: result.pluginName, skills, commands }));
     } catch (reason: any) {
-      setError(reason?.message ?? '安装插件失败');
+      setError(reason?.message ?? t('extensions.plugins.installFailed'));
     } finally {
       setBusyId('');
     }
@@ -1110,9 +1123,9 @@ function PluginsSection() {
     try {
       const text = await api.exportPluginBundle();
       downloadJsonFile('glass-harness-plugin.json', text);
-      setNotice('已导出插件包（包含你的全部用户级技能与自定义命令）');
+      setNotice(t('extensions.plugins.exported'));
     } catch (reason: any) {
-      setError(reason?.message ?? '导出失败');
+      setError(reason?.message ?? t('extensions.plugins.exportFailed'));
     }
   };
 
@@ -1126,19 +1139,19 @@ function PluginsSection() {
       try {
         parsed = JSON.parse(text);
       } catch {
-        throw new Error('文件不是合法的 JSON');
+        throw new Error(t('extensions.plugins.invalidJson'));
       }
       const result = await api.importPluginBundle(parsed);
       await load();
-      setNotice(
-        `已导入「${result.name}」：技能 ${result.installed.skills.length} 个${
-          result.installed.skills.length ? `（${result.installed.skills.join('、')}）` : ''
-        }，命令 ${result.installed.commands.length} 个${
-          result.installed.commands.length ? `（${result.installed.commands.map((name) => `/${name}`).join('、')}）` : ''
-        }`,
-      );
+      const skills = result.installed.skills.length
+        ? `${result.installed.skills.length} (${joinList(result.installed.skills, lang)})`
+        : t('common.none');
+      const commands = result.installed.commands.length
+        ? `${result.installed.commands.length} (${joinList(result.installed.commands.map((name) => `/${name}`), lang)})`
+        : t('common.none');
+      setNotice(t('extensions.plugins.imported', { name: result.name, skills, commands }));
     } catch (reason: any) {
-      setError(reason?.message ?? '导入插件包失败');
+      setError(reason?.message ?? t('extensions.plugins.importFailed'));
     } finally {
       setImporting(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -1149,13 +1162,10 @@ function PluginsSection() {
     <div className="stack">
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">插件市场 · 内置精选</h2>
-          <span className="panel-sub">已安装用户级技能 {installed.skills} 个 · 自定义命令 {installed.commands} 个</span>
+          <h2 className="panel-title">{t('extensions.plugins.title')}</h2>
+          <span className="panel-sub">{t('extensions.plugins.installedSummary', { skills: installed.skills, commands: installed.commands })}</span>
         </div>
-        <p className="panel-sub panel-sub-block">
-          插件是「技能（SKILL.md）+ 自定义命令」的打包：安装后会写入用户级技能目录与命令目录，立即在对话里生效（输入 / 可看到新命令，模型可
-          load_skill 加载新技能）。离线可用；社区插件可以通过下面的「导出 / 导入插件包」交换。
-        </p>
+        <p className="panel-sub panel-sub-block">{t('extensions.plugins.intro')}</p>
         {error && (
           <div className="test-result err">
             <span>{error}</span>
@@ -1167,7 +1177,7 @@ function PluginsSection() {
           </div>
         )}
         {loading ? (
-          <div className="empty-state compact">正在加载插件目录…</div>
+          <div className="empty-state compact">{t('extensions.plugins.loading')}</div>
         ) : (
           <div className="plugin-grid">
             {catalog.map((plugin) => (
@@ -1185,12 +1195,17 @@ function PluginsSection() {
                   ))}
                 </div>
                 <div className="row-sub">
-                  技能：{plugin.skills.join('、') || '无'} · 命令：{plugin.commands.map((name) => `/${name}`).join('、') || '无'} ·{' '}
-                  {plugin.author}
+                  {t('extensions.plugins.skillsCommandsAuthor', {
+                    skills: plugin.skills.length ? joinList(plugin.skills, lang) : t('common.none'),
+                    commands: plugin.commands.length
+                      ? joinList(plugin.commands.map((name) => `/${name}`), lang)
+                      : t('common.none'),
+                    author: plugin.author,
+                  })}
                 </div>
                 <div className="plugin-card-actions">
                   <button className="btn btn-primary btn-sm" onClick={() => void install(plugin)} disabled={busyId === plugin.id}>
-                    {busyId === plugin.id ? '安装中…' : '安装到我的扩展'}
+                    {busyId === plugin.id ? t('extensions.plugins.installing') : t('extensions.plugins.installButton')}
                   </button>
                 </div>
               </div>
@@ -1201,18 +1216,15 @@ function PluginsSection() {
 
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">导入 / 导出插件包</h2>
+          <h2 className="panel-title">{t('extensions.plugins.ioTitle')}</h2>
         </div>
-        <p className="panel-sub panel-sub-block">
-          插件包是 JSON 文件（<span className="mono">format: glass-harness-plugin</span>），包含若干技能与命令。导出会把当前全部用户级技能与自定义命令打成一个包；导入时同名技能
-          / 命令会被覆盖，写错的条目会在写入前整体校验并拒绝。
-        </p>
+        <p className="panel-sub panel-sub-block">{t('extensions.plugins.ioIntro')}</p>
         <div className="plugin-io-actions">
           <button className="btn btn-ghost btn-sm" onClick={() => void exportBundle()}>
-            导出我的插件包（.json）
+            {t('extensions.plugins.exportBundle')}
           </button>
           <label className="btn btn-ghost btn-sm upload-btn">
-            <Icon name="plus" size={14} /> {importing ? '导入中…' : '导入插件包…'}
+            <Icon name="plus" size={14} /> {importing ? t('extensions.plugins.importing') : t('extensions.plugins.importBundle')}
             <input
               ref={fileRef}
               type="file"
@@ -1232,6 +1244,7 @@ function PluginsSection() {
 /* ------------------------------------------------------------------ */
 
 export function ExtensionsPanel() {
+  const { t } = useI18n();
   const [section, setSection] = useState<Section>('mcp');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState('');
@@ -1248,10 +1261,10 @@ export function ExtensionsPanel() {
 
   const workspaceOptions = useMemo(
     () => [
-      { value: '', label: '不指定项目' },
+      { value: '', label: t('extensions.noProject') },
       ...workspaces.map((workspace) => ({ value: workspace.id, label: workspace.name })),
     ],
-    [workspaces],
+    [workspaces, t],
   );
 
   return (
@@ -1266,17 +1279,17 @@ export function ExtensionsPanel() {
             className={`sub-tab ${section === item.id ? 'active' : ''}`}
             onClick={() => setSection(item.id)}
           >
-            {item.label}
+            {t(item.labelKey)}
           </button>
         ))}
         {section !== 'mcp' && section !== 'plugins' && workspaces.length > 0 && (
           <div className="sub-tabs-right">
-            <span className="muted-text">项目级扫描：</span>
+            <span className="muted-text">{t('extensions.projectScan')}</span>
             <Select
               value={workspaceId}
               options={workspaceOptions}
               onChange={setWorkspaceId}
-              ariaLabel="选择项目工作区"
+              ariaLabel={t('extensions.selectProjectWorkspace')}
               size="sm"
             />
           </div>

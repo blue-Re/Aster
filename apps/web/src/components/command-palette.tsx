@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useI18n } from '../lib/i18n';
 
 export type PaletteAction = {
   id: string;
@@ -16,6 +17,7 @@ export function CommandPalette({
   onClose: () => void;
   actions: PaletteAction[];
 }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
 
@@ -45,14 +47,14 @@ export function CommandPalette({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="palette" role="dialog" aria-label="命令面板">
+      <div className="palette" role="dialog" aria-label={t('commandPalette.label')}>
         <input
           className="palette-input"
           autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="输入命令，例如 新对话 / 设置…"
-          aria-label="命令"
+          placeholder={t('commandPalette.placeholder')}
+          aria-label={t('commandPalette.inputLabel')}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onClose();
             if (event.key === 'ArrowDown') {
@@ -88,7 +90,7 @@ export function CommandPalette({
               {action.hint ? <span className="palette-hint">{action.hint}</span> : null}
             </button>
           ))}
-          {filtered.length === 0 && <div className="palette-empty">没有匹配的命令</div>}
+          {filtered.length === 0 && <div className="palette-empty">{t('commandPalette.empty')}</div>}
         </div>
       </div>
     </div>

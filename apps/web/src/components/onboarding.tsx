@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { Icon } from './icons';
 import { Select } from './select';
-import { useI18n, pickText } from '../lib/i18n';
-import { ProviderPreset, PROVIDER_PRESETS } from '../lib/providers';
+import { useI18n, type TranslationKey } from '../lib/i18n';
+import { PROVIDER_PRESETS } from '../lib/providers';
 import { saveModelSecret } from '../lib/secrets';
 import { TASK_TEMPLATES } from '../lib/templates';
 import { useAppData } from '../state/app';
@@ -13,7 +13,7 @@ import type { DiscoveredModel } from '../types';
 type Step = 'source' | 'configure' | 'assistant' | 'done';
 type Source = 'local' | 'cloud' | 'existing';
 
-const STEP_KEYS = [
+const STEP_KEYS: TranslationKey[] = [
   'onboarding.step.source',
   'onboarding.step.configure',
   'onboarding.step.assistant',
@@ -27,7 +27,7 @@ export function Onboarding({
   onDone: (result: { agentId: string; modelId: string; prompt?: string }) => void;
   onSkip: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { models, agents, health, refreshModels } = useAppData();
 
   const [step, setStep] = useState<Step>('source');
@@ -74,12 +74,12 @@ export function Onboarding({
         .discoverModels()
         .then((result) => {
           setDiscovered(result.items);
-          if (!result.reachable) setLocalError('没有检测到本机 Ollama。确认已启动，或改为连接云端 API。');
+          if (!result.reachable) setLocalError(t('onboarding.local.detectFailed'));
         })
-        .catch((reason: any) => setLocalError(reason?.message ?? '探测 Ollama 失败'))
+        .catch((reason: any) => setLocalError(reason?.message ?? t('onboarding.local.probeFailed')))
         .finally(() => setDiscovering(false));
     }
-  }, [source, step]);
+  }, [source, step, t]);
 
   const chooseSource = (next: Source) => {
     setSource(next);
@@ -99,11 +99,12 @@ export function Onboarding({
     const next = PROVIDER_PRESETS.find((item) => item.id === id);
     if (!next) return;
     setBaseUrl(next.baseUrl);
-    setName((current) => (!current || current === preset.label ? next.label : current));
+    const oldLabel = t(preset.labelKey);
+    const nextLabel = t(next.labelKey);
+    setName((current) => (!current || current === oldLabel || current === nextLabel ? (next.id === 'custom' ? '' : nextLabel) : current));
     setTestResult(null);
     setRemoteModels([]);
     setRemoteMessage('');
-    if (next.id === 'custom' && name === preset.label) setName('');
   };
 
   const useDiscovered = async (item: DiscoveredModel) => {
@@ -133,7 +134,7 @@ export function Onboarding({
       }
       setStep('assistant');
     } catch (reason: any) {
-      setError(reason?.message ?? '保存模型失败');
+      setError(reason?.message ?? t('onboarding.saveModelFailed'));
     } finally {
       setBusy(false);
     }
@@ -151,7 +152,7 @@ export function Onboarding({
       });
       setTestResult({ ok: result.ok, message: result.message });
     } catch (reason: any) {
-      setTestResult({ ok: false, message: reason?.message ?? '测试失败' });
+      setTestResult({ ok: false, message: reason?.message ?? t('onboarding.testFailed') });
     } finally {
       setTesting(false);
     }
@@ -168,12 +169,12 @@ export function Onboarding({
       });
       if (result.reachable) {
         setRemoteModels(result.items.map((item) => item.id));
-        if (result.items.length === 0) setRemoteMessage('服务商没有返回可用模型，请手动填写');
+        if (result.items.length === 0) setRemoteMessage(t('onboarding.remoteEmpty'));
       } else {
-        setRemoteMessage(result.message ?? '无法获取模型列表，请手动填写');
+        setRemoteMessage(result.message ?? t('onboarding.remoteUnavailable'));
       }
     } catch (reason: any) {
-      setRemoteMessage(reason?.message ?? '无法获取模型列表');
+      setRemoteMessage(reason?.message ?? t('onboarding.remoteListFailed'));
     } finally {
       setDiscoveringRemote(false);
     }
@@ -181,7 +182,7 @@ export function Onboarding({
 
   const saveCloud = async () => {
     if (!name.trim() || !modelName.trim() || !baseUrl.trim()) {
-      setError('请填写显示名称、模型名称和 Base URL');
+      setError(t('onboarding.fillRequired'));
       return;
     }
     setBusy(true);
@@ -204,7 +205,7 @@ export function Onboarding({
       setSelectedModelId(created.id);
       setStep('assistant');
     } catch (reason: any) {
-      setError(reason?.message ?? '保存模型失败');
+      setError(reason?.message ?? t('onboarding.saveModelFailed'));
     } finally {
       setBusy(false);
     }
@@ -272,9 +273,9 @@ export function Onboarding({
 
           {step === 'configure' && source === 'local' && (
             <div className="onboarding-configure">
-              <p className="onboarding-tip">选择一个 Ollama 里已下载的模型：</p>
+              <p className="onboarding-tip">{t('onboarding.tip.chooseOllama')}</p>
               {discovering ? (
-                <div className="empty-state">正在探测本机 Ollama…</div>
+                <div className="empty-state">{t('onboarding.probingOllama')}</div>
               ) : discovered.length > 0 ? (
                 <div className="discovered-list">
                   {discovered.map((item) => (
@@ -286,21 +287,21 @@ export function Onboarding({
                     >
                       <span className="discovered-name">{item.id}</span>
                       <span className="discovered-meta">
-                        {item.size ? `${(item.size / 1024 / 1024 / 1024).toFixed(1)} GB` : '本地'}
+                        {item.size ? `${(item.size / 1024 / 1024 / 1024).toFixed(1)} GB` : t('common.local')}
                         {item.contextWindow ? ` · ${item.contextWindow} ctx` : ''}
                       </span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <div className="empty-state">{localError || 'Ollama 在线，但没有已下载的模型（先 ollama pull）。'}</div>
+                <div className="empty-state">{localError || t('onboarding.ollamaEmpty')}</div>
               )}
               <div className="onboarding-actions">
                 <button className="link-btn" onClick={() => setStep('source')}>
                   {t('onboarding.back')}
                 </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => chooseSource('cloud')}>
-                  改为连接云端 API
+                  {t('onboarding.switchCloud')}
                 </button>
               </div>
             </div>
@@ -310,29 +311,29 @@ export function Onboarding({
             <div className="onboarding-configure">
               <div className="form-grid">
                 <label className="field">
-                  <span>服务商</span>
+                  <span>{t('onboarding.provider')}</span>
                   <Select
                     value={presetId}
-                    options={cloudPresets.map((item) => ({ value: item.id, label: item.label }))}
+                    options={cloudPresets.map((item) => ({ value: item.id, label: t(item.labelKey) }))}
                     onChange={choosePreset}
-                    ariaLabel="服务商"
+                    ariaLabel={t('onboarding.provider')}
                     variant="field"
                   />
                 </label>
                 <label className="field">
-                  <span>显示名称</span>
-                  <input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 DeepSeek" />
+                  <span>{t('onboarding.displayName')}</span>
+                  <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('onboarding.displayNamePlaceholder')} />
                 </label>
                 <label className="field">
-                  <span>模型名称</span>
+                  <span>{t('onboarding.modelName')}</span>
                   <input
                     value={modelName}
                     onChange={(event) => setModelName(event.target.value)}
-                    placeholder={preset.modelHint}
+                    placeholder={t(preset.modelHintKey)}
                   />
                 </label>
                 <label className="field">
-                  <span>API Key（保存到系统钥匙串）</span>
+                  <span>{t('onboarding.apiKey')}</span>
                   <input
                     type="password"
                     value={apiKey}
@@ -342,7 +343,7 @@ export function Onboarding({
                   />
                 </label>
                 <label className="field span-2">
-                  <span>Base URL</span>
+                  <span>{t('onboarding.baseUrl')}</span>
                   <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
                 </label>
               </div>
@@ -352,13 +353,13 @@ export function Onboarding({
                 </button>
                 <span className="grow" />
                 <button className="btn btn-ghost btn-sm" onClick={() => void discoverCloud()} disabled={discoveringRemote}>
-                  {discoveringRemote ? '拉取中…' : '拉取模型列表'}
+                  {discoveringRemote ? t('onboarding.fetching') : t('onboarding.fetchModels')}
                 </button>
                 <button className="btn btn-ghost btn-sm" onClick={() => void testCloud()} disabled={testing}>
-                  {testing ? '测试中…' : '测试连接'}
+                  {testing ? t('common.testing') : t('onboarding.testConnection')}
                 </button>
                 <button className="btn btn-primary btn-sm" onClick={() => void saveCloud()} disabled={busy}>
-                  保存并继续
+                  {t('onboarding.saveContinue')}
                 </button>
               </div>
               {remoteMessage && <div className="field-hint">{remoteMessage}</div>}
@@ -394,7 +395,7 @@ export function Onboarding({
                     <span className="onboarding-agent-avatar">{agent.name.slice(0, 1)}</span>
                     <span className="onboarding-agent-main">
                       <strong>{agent.name}</strong>
-                      <span>{agent.description || '通用助手'}</span>
+                      <span>{agent.description || t('onboarding.genericAssistant')}</span>
                     </span>
                     {selectedAgentId === agent.id && <Icon name="check" size={16} />}
                   </button>
@@ -441,12 +442,12 @@ export function Onboarding({
                       key={item.id}
                       className="template-card"
                       onClick={() =>
-                        onDone({ agentId: selectedAgentId, modelId: selectedModelId, prompt: pickText(item.prompt, lang) })
+                        onDone({ agentId: selectedAgentId, modelId: selectedModelId, prompt: t(item.promptKey) })
                       }
                     >
                       <span className="template-card-main">
-                        <span className="template-card-title">{pickText(item.title, lang)}</span>
-                        <span className="template-card-desc">{pickText(item.description, lang)}</span>
+                        <span className="template-card-title">{t(item.titleKey)}</span>
+                        <span className="template-card-desc">{t(item.descriptionKey)}</span>
                       </span>
                       <Icon name="chevron" size={14} />
                     </button>

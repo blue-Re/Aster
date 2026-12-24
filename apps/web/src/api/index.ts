@@ -1,3 +1,4 @@
+import { translate } from '../lib/i18n';
 import type {
   Agent,
   Automation,
@@ -51,10 +52,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     });
   } catch {
-    throw new Error('无法连接本地网关，请确认 Gateway 已启动（默认 127.0.0.1:4000）');
+    throw new Error(translate('api.gatewayUnavailable'));
   }
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
+    let message = translate('api.requestFailed', { status: response.status });
     try {
       const data = await response.json();
       if (data?.error) message = data.error;
@@ -186,7 +187,7 @@ export const api = {
     request<{ ok: boolean; conversation: Conversation }>(`/conversations/${id}/clear`, json('POST')),
   exportConversation: async (id: string, format: 'markdown' | 'json' = 'markdown') => {
     const response = await fetch(`${apiBase()}/conversations/${id}/export?format=${format}`);
-    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    if (!response.ok) throw new Error(translate('api.exportFailed', { status: response.status }));
     return response.text();
   },
 
@@ -211,7 +212,7 @@ export const api = {
     request<{ ok: boolean; restored: string[] }>(`/runs/${runId}/rollback`, json('POST')),
   exportRun: async (runId: string, format: 'markdown' | 'json' = 'markdown') => {
     const response = await fetch(`${apiBase()}/runs/${runId}/export?format=${format}`);
-    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    if (!response.ok) throw new Error(translate('api.exportFailed', { status: response.status }));
     return response.text();
   },
   replayRun: (runId: string, payload: { modelId?: string | null; agentId?: string | null } = {}) =>
@@ -398,7 +399,7 @@ export const api = {
     ),
   exportPluginBundle: async () => {
     const response = await fetch(`${apiBase()}/plugins/export`);
-    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    if (!response.ok) throw new Error(translate('api.exportFailed', { status: response.status }));
     return response.text();
   },
   importPluginBundle: (bundle: unknown) =>
@@ -450,7 +451,7 @@ export const api = {
   evalRun: (id: string) => request<EvalRun>(`/eval-runs/${id}`),
   evalReport: async (id: string, format: 'markdown' | 'json' = 'markdown') => {
     const response = await fetch(`${apiBase()}/eval-runs/${id}/report?format=${format}`);
-    if (!response.ok) throw new Error(`导出失败（${response.status}）`);
+    if (!response.ok) throw new Error(translate('api.exportFailed', { status: response.status }));
     return response.text();
   },
 };
@@ -474,11 +475,11 @@ async function consumeSse(
     });
   } catch {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    throw new Error('无法连接本地网关，请确认 Gateway 已启动');
+    throw new Error(translate('api.gatewayUnavailableShort'));
   }
 
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
+    let message = translate('api.requestFailed', { status: response.status });
     try {
       const data = await response.json();
       if (data?.error) message = data.error;
@@ -487,7 +488,7 @@ async function consumeSse(
     }
     throw new Error(message);
   }
-  if (!response.body) throw new Error('网关返回了空响应');
+  if (!response.body) throw new Error(translate('api.emptyResponse'));
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

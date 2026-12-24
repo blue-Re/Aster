@@ -1,3 +1,4 @@
+import type { TranslationKey } from './i18n';
 import type { Model } from '../types';
 
 /** 与 Gateway 的云端判定保持一致：mock / 本机 / 局域网 / 私有网段都视为本地。 */
@@ -21,8 +22,10 @@ export function isLocalModel(model: Pick<Model, 'provider' | 'baseUrl'>): boolea
   }
 }
 
-export function modelSourceLabel(model: Pick<Model, 'provider' | 'baseUrl'>): string {
-  if (!model.baseUrl) return model.provider === 'mock' ? '内置' : '自定义';
+type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
+
+export function modelSourceLabel(model: Pick<Model, 'provider' | 'baseUrl'>, t: Translate): string {
+  if (!model.baseUrl) return model.provider === 'mock' ? t('models.builtin') : t('models.custom');
   try {
     const url = new URL(model.baseUrl);
     if (url.hostname === '127.0.0.1' && url.port === '11434') return 'Ollama';
@@ -32,6 +35,6 @@ export function modelSourceLabel(model: Pick<Model, 'provider' | 'baseUrl'>): st
   }
 }
 
-export function modelLocationLabel(model: Pick<Model, 'provider' | 'baseUrl'>): '本机' | '云端' {
-  return isLocalModel(model) ? '本机' : '云端';
+export function modelLocationLabel(model: Pick<Model, 'provider' | 'baseUrl'>, t: Translate): string {
+  return isLocalModel(model) ? t('models.local') : t('models.cloud');
 }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { createHashRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from '../layout';
+import { useI18n } from '../lib/i18n';
 import { useAppData } from '../state/app';
 
 const ChatPage = lazy(() => import('../pages/chat').then((module) => ({ default: module.ChatPage })));
@@ -8,8 +9,13 @@ const LibraryPage = lazy(() => import('../pages/library').then((module) => ({ de
 const SettingsPage = lazy(() => import('../pages/settings').then((module) => ({ default: module.SettingsPage })));
 const EvalsPage = lazy(() => import('../pages/evals').then((module) => ({ default: module.EvalsPage })));
 
+function PageLoading() {
+  const { t } = useI18n();
+  return <div className="page-loading">{t('router.loadingPage')}</div>;
+}
+
 function lazyPage(node: ReactNode) {
-  return <Suspense fallback={<div className="page-loading">正在加载页面…</div>}>{node}</Suspense>;
+  return <Suspense fallback={<PageLoading />}>{node}</Suspense>;
 }
 
 /** 首页：有历史会话就打开最近的一条，否则进入新对话。 */

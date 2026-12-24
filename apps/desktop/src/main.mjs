@@ -4,6 +4,7 @@ import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, re
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
+import { desktopLanguage, dt, initDesktopI18n, setDesktopLanguage } from './i18n.mjs';
 
 const { autoUpdater } = electronUpdater;
 
@@ -33,6 +34,32 @@ let updateState = {
   progress: null,
   updatedAt: null,
 };
+let updateErrorDetail = '';
+let updateErrorKind = 'check';
+let updateAction = 'check';
+
+function localizedUpdateMessage(state) {
+  switch (state.status) {
+    case 'checking':
+      return dt('desktop.update.checking');
+    case 'available':
+      return dt('desktop.update.available', { version: state.version ?? '' });
+    case 'up-to-date':
+      return dt('desktop.update.upToDate');
+    case 'downloading':
+      return dt('desktop.update.downloading', { percent: state.progress ?? 0 });
+    case 'downloaded':
+      return dt('desktop.update.downloaded');
+    case 'error':
+      return dt(updateErrorKind === 'download' ? 'desktop.update.downloadFailed' : 'desktop.update.checkFailed', {
+        error: updateErrorDetail,
+      });
+    case 'unsupported':
+      return dt('desktop.update.devUnsupported');
+    default:
+      return '';
+  }
+}
 
 
 /** ---------------- 密钥存储（OS Keychain / safeStorage） ---------------- */
@@ -119,7 +146,7 @@ function registerSecretIpc() {
   ipcMain.handle('harness:secret:set', async (_event, modelId, apiKey) => {
     const id = String(modelId ?? '').trim();
     const value = String(apiKey ?? '').trim();
-    if (!id || !value) throw new Error('模型与密钥不能为空');
+    if (!id || !value) throw new Error(dt('desktop.secret.empty'));
     const secrets = readCredentials();
     secrets[id] = value;
     writeCredentials(secrets);
@@ -140,7 +167,7 @@ function registerSecretIpc() {
 
   ipcMain.handle('harness:open-path', async (_event, targetPath) => {
     const value = String(targetPath ?? '').trim();
-    if (!value) return { ok: false, error: 'empty path' };
+    if (!value) return { ok: false, error: dt('desktop.path.empty') };
     const error = await shell.openPath(value);
     return error ? { ok: false, error } : { ok: true };
   });
@@ -171,6 +198,7 @@ function currentUpdateState() {
 
 function broadcastUpdateState(patch) {
   updateState = { ...updateState, ...patch, updatedAt: new Date().toISOString() };
+  updateState.message = localizedUpdateMessage(updateState);
   const snapshot = currentUpdateState();
   try {
     mainWindow?.webContents.send('harness:update:status', snapshot);
@@ -197,7 +225,12 @@ function configureUpdater() {
       // 忽略非法地址，后续检查会报错
     }
   }
-  autoUpdater.on('checking-for-update', () => broadcastUpdateState({ status: 'checking', message: '正在检查更新…' }));
+  autoUpdater.on('checking-for-update', () => {
+    updateErrorDetail = '';
+    updateErrorKind = 'check';
+    updateAction = 'check';
+    broadcastUpdateState({ status: 'checking' });
+  });
   autoUpdater.on('update-available', (info) =>
     broadcastUpdateState({
       status: 'available',
@@ -205,7 +238,6 @@ function configureUpdater() {
       releaseNotes: normalizeReleaseNotes(info?.releaseNotes),
       releaseDate: info?.releaseDate ?? null,
       progress: null,
-      message: `发现新版本 v${info?.version ?? ''}`,
     }),
   );
   autoUpdater.on('update-not-available', (info) =>
@@ -213,64 +245,62 @@ function configureUpdater() {
       status: 'up-to-date',
       version: info?.version ?? null,
       progress: null,
-      message: '当前已是最新版本',
     }),
   );
   autoUpdater.on('download-progress', (progress) => {
     const percent = Math.max(0, Math.min(100, Math.round(progress?.percent ?? 0)));
-    broadcastUpdateState({ status: 'downloading', progress: percent, message: `正在下载更新… ${percent}%` });
+    broadcastUpdateState({ status: 'downloading', progress: percent });
   });
   autoUpdater.on('update-downloaded', (info) =>
     broadcastUpdateState({
       status: 'downloaded',
       version: info?.version ?? null,
       progress: 100,
-      message: '更新已下载，重启应用即可安装',
     }),
   );
-  autoUpdater.on('error', (error) =>
-    broadcastUpdateState({
-      status: 'error',
-      message: `检查更新失败：${error instanceof Error ? error.message : String(error)}`,
-    }),
-  );
+  autoUpdater.on('error', (error) => {
+    updateErrorKind = updateAction === 'download' ? 'download' : 'check';
+    updateErrorDetail = error instanceof Error ? error.message : String(error);
+    broadcastUpdateState({ status: 'error' });
+  });
 }
 
 function registerUpdaterIpc() {
   ipcMain.handle('harness:update:state', async () => currentUpdateState());
   ipcMain.handle('harness:update:check', async () => {
     if (!app.isPackaged) {
-      return broadcastUpdateState({
-        status: 'unsupported',
-        message: '当前是开发模式（未打包），自动更新不可用；打包安装版才支持检查更新。',
-      });
+      return broadcastUpdateState({ status: 'unsupported' });
     }
     try {
-      broadcastUpdateState({ status: 'checking', message: '正在检查更新…' });
+      updateErrorDetail = '';
+      updateErrorKind = 'check';
+      updateAction = 'check';
+      broadcastUpdateState({ status: 'checking' });
       await autoUpdater.checkForUpdates();
     } catch (error) {
-      broadcastUpdateState({
-        status: 'error',
-        message: `检查更新失败：${error instanceof Error ? error.message : String(error)}`,
-      });
+      updateErrorKind = 'check';
+      updateErrorDetail = error instanceof Error ? error.message : String(error);
+      broadcastUpdateState({ status: 'error' });
     }
     return currentUpdateState();
   });
   ipcMain.handle('harness:update:download', async () => {
     if (!app.isPackaged) return currentUpdateState();
     try {
+      updateErrorDetail = '';
+      updateErrorKind = 'download';
+      updateAction = 'download';
       await autoUpdater.downloadUpdate();
     } catch (error) {
-      broadcastUpdateState({
-        status: 'error',
-        message: `下载更新失败：${error instanceof Error ? error.message : String(error)}`,
-      });
+      updateErrorKind = 'download';
+      updateErrorDetail = error instanceof Error ? error.message : String(error);
+      broadcastUpdateState({ status: 'error' });
     }
     return currentUpdateState();
   });
   ipcMain.handle('harness:update:install', async () => {
-    if (!app.isPackaged) return { ok: false, error: '当前版本不支持自动安装更新' };
-    if (updateState.status !== 'downloaded') return { ok: false, error: '还没有下载完成的更新' };
+    if (!app.isPackaged) return { ok: false, error: dt('desktop.update.installUnsupported') };
+    if (updateState.status !== 'downloaded') return { ok: false, error: dt('desktop.update.notDownloaded') };
     setImmediate(() => {
       try {
         autoUpdater.quitAndInstall(false, true);
@@ -347,7 +377,7 @@ function registerDiagnosticsIpc() {
   });
   ipcMain.handle('harness:open-external', async (_event, url) => {
     const value = String(url ?? '').trim();
-    if (!/^https?:\/\//i.test(value)) return { ok: false, error: 'only http(s) urls' };
+    if (!/^https?:\/\//i.test(value)) return { ok: false, error: dt('desktop.openExternal.invalid') };
     await shell.openExternal(value);
     return { ok: true };
   });
@@ -395,7 +425,7 @@ async function startGateway() {
   ];
   const entry = candidates.find((candidate) => candidate && existsSync(candidate));
   if (!entry) {
-    throw new Error(`找不到 Gateway 入口（查找过：\n${candidates.join('\n')}）`);
+    throw new Error(dt('desktop.gateway.entryNotFound', { candidates: candidates.join('\n') }));
   }
 
   const dataDir = app.getPath('userData');
@@ -425,7 +455,7 @@ async function startGateway() {
 
   const ready = await waitForGateway(port);
   if (!ready) {
-    throw new Error(`Gateway 启动失败或超时。日志：${join(logDir, 'gateway.log')}`);
+    throw new Error(dt('desktop.gateway.startFailed', { log: join(logDir, 'gateway.log') }));
   }
   // 再次推送一次快照，确保启动期间读取到最新密钥
   try {
@@ -452,7 +482,7 @@ async function createWindow() {
       ? join(process.resourcesPath, 'web', 'dist', 'index.html')
       : join(__dirname, '../../web/dist/index.html');
     if (!existsSync(webIndex)) {
-      throw new Error(`找不到前端构建产物：${webIndex}\n先执行 pnpm build`);
+      throw new Error(dt('desktop.web.distNotFound', { path: webIndex }));
     }
     loadTarget = { kind: 'file', value: webIndex };
   }
@@ -507,7 +537,25 @@ app.on('second-instance', () => {
   }
 });
 
+function registerLanguageIpc() {
+  ipcMain.handle('harness:language:set', async (_event, lang) => {
+    const next = lang === 'zh' ? 'zh' : 'en';
+    await setDesktopLanguage(next);
+    if (updateState.status !== 'idle') {
+      updateState = { ...updateState, message: localizedUpdateMessage(updateState) };
+      try {
+        mainWindow?.webContents.send('harness:update:status', currentUpdateState());
+      } catch {
+        // 窗口还没准备好，忽略
+      }
+    }
+    return desktopLanguage();
+  });
+}
+
 app.whenReady().then(async () => {
+  await initDesktopI18n(app.getLocale());
+  registerLanguageIpc();
   registerSecretIpc();
   registerUpdaterIpc();
   registerDiagnosticsIpc();
@@ -515,7 +563,7 @@ app.whenReady().then(async () => {
   try {
     await createWindow();
   } catch (error) {
-    dialog.showErrorBox('Glass Harness 启动失败', error instanceof Error ? error.message : String(error));
+    dialog.showErrorBox(dt('desktop.startup.failedTitle'), error instanceof Error ? error.message : String(error));
     app.quit();
     return;
   }
