@@ -657,6 +657,7 @@ function MemoryPanel() {
   const { agents } = useAppData();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [items, setItems] = useState<MemoryItem[]>([]);
+  const [embedding, setEmbedding] = useState<KnowledgeEmbeddingStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -675,6 +676,10 @@ function MemoryPanel() {
       .workspaces()
       .then(setWorkspaces)
       .catch(() => setWorkspaces([]));
+    api
+      .knowledgeEmbeddingSettings()
+      .then(setEmbedding)
+      .catch(() => setEmbedding(null));
   }, []);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [query, setQuery] = useState('');
@@ -864,29 +869,14 @@ function MemoryPanel() {
       <section className="panel-card">
         <div className="panel-head">
           <h2 className="panel-title">{t('memory.title')}</h2>
-          <div className="panel-actions">
-            <span className="panel-sub">{t('memory.autoCount', { count: items.length })}</span>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => void exportMemories()}
-              disabled={Boolean(memoryExportState && !memoryExportState.done)}
-            >
-              {memoryExportState && !memoryExportState.done
-                ? t('memory.exporting')
-                : t('common.export')}
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()}>
-              {t('common.import')}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              hidden
-              onChange={(event) => void importMemoriesFile(event)}
-            />
-          </div>
+          <span className="panel-sub">{t('memory.autoCount', { count: items.length })}</span>
         </div>
+        <p className="panel-note memory-auto-note">{t('memory.autoNote')}</p>
+        <p className="panel-note memory-language-note">
+          {embedding?.configured
+            ? t('memory.semanticEnabled', { model: embedding.modelName ?? '' })
+            : t('memory.semanticHint')}
+        </p>
         {memoryExportState && (
           <div className="memory-export-progress">
             <ProgressBar
@@ -933,6 +923,32 @@ function MemoryPanel() {
 
         <details className="collapse-form">
           <summary>{t('memory.manualAdd')}</summary>
+          <div className="form-actions memory-manage-actions">
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              onClick={() => void exportMemories()}
+              disabled={Boolean(memoryExportState && !memoryExportState.done)}
+            >
+              {memoryExportState && !memoryExportState.done
+                ? t('memory.exporting')
+                : t('common.export')}
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {t('common.import')}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={(event) => void importMemoriesFile(event)}
+            />
+          </div>
           <form className="form-stack" onSubmit={add}>
             <textarea
               value={newContent}

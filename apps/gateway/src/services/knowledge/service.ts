@@ -5,14 +5,17 @@ import {
   type KnowledgeBaseRow,
   type KnowledgeDocumentRow,
 } from '../../repositories/knowledge.js';
-import { ModelRepository } from '../../repositories/models.js';
 import { SettingsService } from '../settings/service.js';
 import { bm25Rank } from '../../retrieval/bm25.js';
 import { HttpError, errorMessage } from '../../runtime/errors.js';
 import { estimateTokens, truncateToTokens } from '../../runtime/tokenizer.js';
 import { chunkText } from './chunker.js';
-import { normalizeBaseUrl } from '../../providers/openai-compatible.js';
-import { getModelSecret } from '../../runtime/secrets/index.js';
+import {
+  EmbeddingService,
+  cosineSimilarity,
+  type EmbeddingConfig,
+  type EmbeddingStatus,
+} from '../embeddings/service.js';
 
 export type KnowledgeSearchHit = {
   id: string;
@@ -23,89 +26,15 @@ export type KnowledgeSearchHit = {
   mode?: 'bm25' | 'hybrid';
 };
 
-export type EmbeddingConfig = {
-  modelId: string;
-  modelName: string;
-  baseUrl: string | null;
-  apiKeyEnv: string | null;
-  apiKey: string | null;
-};
-
-const EMBEDDING_BATCH = 32;
-
-function cosineSimilarity(a: number[], b: number[]): number {
-  if (a.length === 0 || b.length === 0 || a.length !== b.length) return 0;
-  let dot = 0;
-  let normA = 0;
-  let normB = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
-  }
-  if (normA === 0 || normB === 0) return 0;
-  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
-}
-
-async function requestEmbeddings(config: EmbeddingConfig, inputs: string[]): Promise<number[][]> {
-  if (!config.baseUrl) throw new Error('Embedding 模型没有配置 Base URL');
-  const base = normalizeBaseUrl(config.baseUrl);
-  const apiKey = config.apiKey || (config.apiKeyEnv ? process.env[config.apiKeyEnv] : undefined);
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-  };
-  let response: Response;
-  try {
-    response = await fetch(`${base}/embeddings`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ model: config.modelName, input: inputs }),
-      signal: AbortSignal.timeout(30_000),
-    });
-  } catch (error) {
-    throw new Error(`无法连接 Embedding 服务：${errorMessage(error)}`);
-  }
-
-  if (!response.ok) {
-    // 兼容 Ollama 原生 /api/embed
-    try {
-      const url = new URL(base);
-      url.pathname = `${url.pathname.replace(/\/v1\/?$/, '')}/api/embed`;
-      const alt = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: config.modelName, input: inputs }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (alt.ok) {
-        const data = (await alt.json()) as { embeddings?: number[][] };
-        if (Array.isArray(data.embeddings) && data.embeddings.length === inputs.length) return data.embeddings;
-      }
-    } catch {
-      // 继续抛出 OpenAI-compatible 的错误
-    }
-    const detail = await response.text().catch(() => '');
-    throw new Error(`Embedding 服务返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 140)}` : ''}`);
-  }
-
-  const data = (await response.json()) as { data?: Array<{ embedding?: number[]; index?: number }> };
-  const list = Array.isArray(data.data) ? [...data.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)) : [];
-  if (list.length !== inputs.length || list.some((item) => !Array.isArray(item.embedding))) {
-    throw new Error('Embedding 响应格式不正确');
-  }
-  return list.map((item) => item.embedding as number[]);
-}
-
 export class KnowledgeService {
   private readonly repo: KnowledgeRepository;
-  private readonly models: ModelRepository;
   private readonly settings: SettingsService;
+  private readonly embeddings: EmbeddingService;
 
   constructor(db: HarnessDb) {
     this.repo = new KnowledgeRepository(db);
-    this.models = new ModelRepository(db);
     this.settings = new SettingsService(db);
+    this.embeddings = new EmbeddingService(db);
   }
 
   listBases(): KnowledgeBaseRow[] {
@@ -128,52 +57,19 @@ export class KnowledgeService {
   /* ------------------------------- Embedding ------------------------------- */
 
   getEmbeddingConfig(): EmbeddingConfig | null {
-    const modelId = this.settings.getEmbeddingModelId();
-    if (!modelId) return null;
-    const model = this.models.findById(modelId);
-    if (!model) return null;
-    return {
-      modelId: model.id,
-      modelName: model.modelName,
-      baseUrl: model.baseUrl,
-      apiKeyEnv: model.apiKeyEnv,
-      apiKey: getModelSecret(model.id) ?? null,
-    };
+    return this.embeddings.getConfig();
   }
 
-  getEmbeddingStatus(): { configured: boolean; modelId: string | null; modelName: string | null; weight: number } {
-    const config = this.getEmbeddingConfig();
-    return {
-      configured: Boolean(config),
-      modelId: config?.modelId ?? null,
-      modelName: config?.modelName ?? null,
-      weight: this.settings.getHybridWeight(),
-    };
+  getEmbeddingStatus(): EmbeddingStatus {
+    return this.embeddings.getStatus();
   }
 
-  setEmbeddingSettings(input: { modelId: string | null; weight?: number }): ReturnType<KnowledgeService['getEmbeddingStatus']> {
-    if (input.modelId) {
-      const model = this.models.findById(input.modelId);
-      if (!model) throw new HttpError(400, '选择的 Embedding 模型不存在');
-      this.settings.set('embedding_model_id', model.id);
-    } else {
-      this.settings.delete('embedding_model_id');
-    }
-    if (typeof input.weight === 'number') {
-      this.settings.set('hybrid_weight', String(Math.max(0, Math.min(1, input.weight))));
-    }
-    return this.getEmbeddingStatus();
+  setEmbeddingSettings(input: { modelId: string | null; weight?: number }): EmbeddingStatus {
+    return this.embeddings.setSettings(input);
   }
 
   private async embedTexts(texts: string[]): Promise<number[][] | null> {
-    const config = this.getEmbeddingConfig();
-    if (!config) return null;
-    const vectors: number[][] = [];
-    for (let offset = 0; offset < texts.length; offset += EMBEDDING_BATCH) {
-      const batch = texts.slice(offset, offset + EMBEDDING_BATCH);
-      vectors.push(...(await requestEmbeddings(config, batch)));
-    }
-    return vectors;
+    return this.embeddings.embedTexts(texts);
   }
 
   /** 对文档做向量化；没有配置 embedding 模型时跳过（BM25 仍可用） */

@@ -7,8 +7,10 @@ import { bm25Rank } from '../retrieval/bm25.js';
 import { evaluateExpression } from '../runtime/tools/calculator.js';
 import { validateAgainstSchema } from '../runtime/tools/index.js';
 import { chunkText } from '../services/knowledge/chunker.js';
+import { openDatabase } from '@agent-harness/db';
 import { extractByRules } from '../services/memory/rules.js';
-import { parseMemoryOps } from '../services/memory/extract.js';
+import { mergeMemoryOps, parseMemoryOps } from '../services/memory/extract.js';
+import { MemoryService } from '../services/memory/service.js';
 import { assembleContext, fitMessagesToBudget, type HistoryMessage } from '../services/context/assembler.js';
 import type { ProviderMessage } from '../providers/types.js';
 
@@ -32,7 +34,7 @@ test('truncateToTokens：按预算截断且不超预算', () => {
   assert.equal(truncateToTokens('短', 100), '短');
 });
 
-test('tokenizeForSearch：中文 bigram，英文按词', () => {
+test('tokenizeForSearch：中文 bigram，多语言按词 / 脚本可用', () => {
   const tokens = tokenizeForSearch('用户偏好中文回答，uses TypeScript');
   assert.ok(tokens.includes('偏好'));
   assert.ok(tokens.includes('中文'));
@@ -40,6 +42,15 @@ test('tokenizeForSearch：中文 bigram，英文按词', () => {
   assert.ok(tokens.includes('uses'));
   // 单字 CJK 也能检索
   assert.deepEqual(tokenizeForSearch('好'), ['好']);
+  // 中英混排会按脚本拆开
+  assert.ok(tokenizeForSearch('Node和SQLite').includes('node'));
+  assert.ok(tokenizeForSearch('Node和SQLite').includes('sqlite'));
+  // 拉丁变音、西里尔、日韩、泰文都可生成可匹配 token
+  assert.ok(tokenizeForSearch('Je préfère le café').includes('cafe'));
+  assert.ok(tokenizeForSearch('Я предпочитаю краткие ответы').includes('предпочитаю'));
+  assert.ok(tokenizeForSearch('日本語が好きです').includes('日本'));
+  assert.ok(tokenizeForSearch('한국어를 좋아해요').includes('한국'));
+  assert.ok(tokenizeForSearch('ฉันชอบคำตอบสั้น').length > 2);
 });
 
 test('jaccard：近重复检测', () => {
@@ -65,6 +76,17 @@ test('bm25：中文查询命中正确文档', () => {
 
   assert.deepEqual(bm25Rank(docs, '', 3), []);
   assert.deepEqual(bm25Rank([], '任意查询', 3), []);
+
+  const multilingual = [
+    { id: 'en', text: 'User prefers concise answers' },
+    { id: 'fr', text: 'Préfère des réponses concises' },
+    { id: 'ja', text: '日本語の短い回答が好きです' },
+    { id: 'ru', text: 'Я предпочитаю краткие ответы' },
+  ];
+  assert.equal(bm25Rank(multilingual, 'concise answers', 3)[0]?.id, 'en');
+  assert.equal(bm25Rank(multilingual, 'prefere reponses concises', 3)[0]?.id, 'fr');
+  assert.equal(bm25Rank(multilingual, '短い回答', 3)[0]?.id, 'ja');
+  assert.equal(bm25Rank(multilingual, 'краткие ответы', 3)[0]?.id, 'ru');
 });
 
 test('calculator：运算优先级、括号、幂、错误处理', () => {
@@ -140,16 +162,38 @@ test('记忆规则：偏好、身份、明确要求，key 不因换说法而冲�
   assert.ok(instruction.some((op) => op.kind === 'instruction'));
 
   assert.deepEqual(extractByRules('今天天气怎么样？'), []);
+  assert.deepEqual(extractByRules('我喜欢这个回答'), []);
+
+  // 无需“记住”等固定词，也能从自然表达中提取稳定信息
+  const natural = extractByRules('我在做一个叫 Agent Harness 的本地桌面工作台，平时喜欢先给结论再解释。');
+  assert.ok(natural.some((op) => op.kind === 'work_context' && /Agent Harness/.test(op.content)));
+  assert.ok(natural.some((op) => op.kind === 'preference' && /先给结论/.test(op.content)));
+  const informal = extractByRules('我不太喜欢表格，尽量用短段落说。');
+  assert.ok(informal.some((op) => op.kind === 'preference' && /不太喜欢表格/.test(op.content)));
+
+  // 英文自然表达同样可由规则兜底
+  const englishPref = extractByRules('I usually prefer concise answers.');
+  assert.ok(englishPref.some((op) => op.kind === 'preference' && /concise answers/.test(op.content)));
+  const englishIdentity = extractByRules('My name is Alice and I am a software engineer.');
+  assert.ok(englishIdentity.some((op) => op.kind === 'identity' && /Alice|software engineer/.test(op.content)));
+  const englishInstruction = extractByRules('From now on, always answer in bullet points.');
+  assert.ok(englishInstruction.some((op) => op.kind === 'instruction' && /bullet points/.test(op.content)));
+
+  // 一次性命令和敏感信息不应进入长期记忆
+  assert.deepEqual(extractByRules('把刚才那个文件删掉，然后重新跑测试。'), []);
+  assert.deepEqual(extractByRules('Delete the old file and rerun the tests.'), []);
+  assert.deepEqual(extractByRules('我的 API key 是 sk-abcdefghijklmnop'), []);
+  assert.deepEqual(extractByRules('My password is hunter2'), []);
 });
 
-test('记忆提炼解析：容忍代码围栏和杂文本，限制 3 条 upsert', () => {
+test('记忆提炼解析：容忍代码围栏、中文 key、对象包装和重复项，并限制 3 条 upsert', () => {
   const raw =
     '好的，这是结果：\n```json\n[{"action":"upsert","key":"preference_zh","content":"用户偏好中文回答","kind":"preference","confidence":0.9,"reason":"明确偏好"}]\n```\n希望有帮助';
   const ops = parseMemoryOps(raw);
   assert.ok(ops);
   assert.equal(ops!.length, 1);
   assert.equal(ops![0].action, 'upsert');
-  assert.equal(ops![0].key, 'preference_zh');
+  assert.match(ops![0].key, /^preference_[a-z0-9]+$/);
 
   // archive + upsert
   const mixed = parseMemoryOps(
@@ -168,8 +212,23 @@ test('记忆提炼解析：容忍代码围栏和杂文本，限制 3 条 upsert'
   }));
   assert.equal(parseMemoryOps(JSON.stringify(many))!.length, 3);
 
-  // 非法 key 被丢弃
-  assert.deepEqual(parseMemoryOps('[{"action":"upsert","key":"bad key!","content":"x"}]'), []);
+  // 模型常返回中文 / 带空格 / 缺失 key：不再丢弃整条内容，而是规整成稳定英文 key
+  const tolerant = parseMemoryOps(
+    JSON.stringify({
+      memories: [
+        { action: 'upsert', key: '表达习惯', content: '我不太喜欢表格', kind: '偏好', confidence: '0.88' },
+        { action: 'upsert', key: 'communication style', content: '用户偏好简洁回答', kind: 'preference', confidence: 0.9 },
+        { action: 'upsert', content: '用户正在做 Agent Harness', kind: '工作上下文', confidence: 0.9 },
+        { action: 'upsert', key: '表达习惯', content: '我不太喜欢表格', kind: 'preference', confidence: 0.88 },
+      ],
+    }),
+  );
+  assert.equal(tolerant!.length, 3);
+  assert.equal(tolerant![0].kind, 'preference');
+  assert.equal(tolerant![0].content, '用户不太喜欢表格');
+  assert.ok(tolerant!.every((op) => /^[a-z0-9][a-z0-9_.-]+$/.test(op.key)), '所有 key 都应规整为英文可存储格式');
+  assert.equal(new Set(tolerant!.map((op) => op.key)).size, 3);
+  assert.deepEqual(parseMemoryOps('[{"action":"upsert","content":"我的密码是 123456"}]'), []);
 
   // 不可解析 → null
   assert.equal(parseMemoryOps('这不是 JSON'), null);
@@ -177,6 +236,198 @@ test('记忆提炼解析：容忍代码围栏和杂文本，限制 3 条 upsert'
 
   // 空数组是合法结果
   assert.deepEqual(parseMemoryOps('[]'), []);
+});
+
+test('记忆合并：过滤示例照抄、一次性任务和跨轮污染，只用明确替换语义归档旧记忆', () => {
+  const input = '我不太喜欢表格，尽量用短段落说。';
+  const copiedExample = mergeMemoryOps(
+    input,
+    [
+      {
+        action: 'upsert',
+        key: 'communication_style',
+        content: '用户偏好简洁、直接的表达',
+        kind: 'preference',
+        confidence: 0.8,
+        reason: '',
+      },
+    ],
+    extractByRules(input),
+    new Set(),
+  );
+  assert.deepEqual(copiedExample.map((op) => op.content), ['用户不太喜欢表格']);
+
+  const oneOff = mergeMemoryOps(
+    '把刚才那个文件删掉，然后重新跑测试。',
+    [
+      {
+        action: 'archive',
+        key: 'old_pref',
+        content: '',
+        kind: 'fact',
+        confidence: 0,
+        reason: '',
+      },
+      {
+        action: 'upsert',
+        key: 'delete_and_test',
+        content: '用户要求删除文件并重新运行测试',
+        kind: 'instruction',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    [],
+    new Set(['old_pref']),
+  );
+  assert.equal(oneOff.length, 0);
+
+  const current = '以后回答代码问题时都先给最小修改方案，然后运行测试。';
+  const crossTurn = mergeMemoryOps(
+    current,
+    [
+      {
+        action: 'upsert',
+        key: 'delete_and_test',
+        content: '把刚才那个文件删掉，然后重新跑测试',
+        kind: 'instruction',
+        confidence: 0.9,
+        reason: '',
+      },
+      {
+        action: 'upsert',
+        key: 'code_answer_style',
+        content: '用户希望回答代码问题时先给最小修改方案并运行测试',
+        kind: 'instruction',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    extractByRules(current),
+    new Set(),
+  );
+  assert.equal(crossTurn.length, 1);
+  assert.match(crossTurn[0]!.content, /最小修改方案/);
+  assert.doesNotMatch(crossTurn[0]!.content, /删掉/);
+
+  const tired = mergeMemoryOps(
+    'I am tired today.',
+    [
+      {
+        action: 'upsert',
+        key: 'tired',
+        content: 'The user is tired',
+        kind: 'fact',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    [],
+    new Set(),
+  );
+  assert.equal(tired.length, 0);
+
+  const profile = mergeMemoryOps(
+    'I am a software engineer.',
+    [
+      {
+        action: 'upsert',
+        key: 'profile',
+        content: 'The user is a software engineer',
+        kind: 'identity',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    [],
+    new Set(),
+  );
+  assert.equal(profile.length, 1);
+
+  const frenchPreference = mergeMemoryOps(
+    'Je préfère les réponses concises.',
+    [
+      {
+        action: 'upsert',
+        key: 'preference_fr',
+        content: "L'utilisateur préfère des réponses concises",
+        kind: 'preference',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    [],
+    new Set(),
+  );
+  assert.equal(frenchPreference.length, 1);
+
+  const frenchTired = mergeMemoryOps(
+    "Je suis fatigué aujourd'hui.",
+    [
+      {
+        action: 'upsert',
+        key: 'tired_fr',
+        content: "L'utilisateur est fatigué",
+        kind: 'fact',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    [],
+    new Set(),
+  );
+  assert.equal(frenchTired.length, 0);
+
+  const replaced = mergeMemoryOps(
+    '以后再也不用旧格式了，改成短段落。',
+    [
+      {
+        action: 'archive',
+        key: 'old_format',
+        content: '',
+        kind: 'fact',
+        confidence: 0,
+        reason: '',
+      },
+      {
+        action: 'upsert',
+        key: 'short_paragraphs',
+        content: '用户以后改用短段落',
+        kind: 'preference',
+        confidence: 0.9,
+        reason: '',
+      },
+    ],
+    [],
+    new Set(['old_format']),
+  );
+  assert.equal(replaced[0]?.action, 'archive');
+  assert.ok(replaced.some((op) => op.content.includes('短段落')));
+});
+
+test('记忆召回：没有字面关键词时也会带上核心偏好', async () => {
+  const db = openDatabase(':memory:', { seed: false });
+  try {
+    const service = new MemoryService(db);
+    service.create({
+      scope: 'default',
+      content: '用户偏好用中文回答',
+      kind: 'preference',
+      confidence: 0.95,
+    });
+    for (let i = 0; i < 10; i += 1) {
+      service.create({
+        scope: 'default',
+        content: `项目背景条目 ${i}`,
+        kind: 'work_context',
+        confidence: 0.8,
+      });
+    }
+    const hits = await service.recall('请按老习惯来', ['default'], 4);
+    assert.ok(hits.some((hit) => /中文/.test(hit.content)), '核心偏好不应因没有关键词而漏召回');
+  } finally {
+    db.close();
+  }
 });
 
 function history(count: number, contentOf: (i: number) => string): HistoryMessage[] {

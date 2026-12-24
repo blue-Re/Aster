@@ -59,6 +59,18 @@ function mapMemory(row: RawMemory): MemoryRow {
   };
 }
 
+function parseEmbedding(raw: unknown): number[] | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every((item) => typeof item === 'number')
+      ? (parsed as number[])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export class MemoryRepository {
   constructor(private readonly db: HarnessDb) {}
 
@@ -147,12 +159,39 @@ export class MemoryRepository {
         new Date().toISOString(),
         id,
       );
+    if (patch.content !== undefined && patch.content !== existing.content) {
+      this.clearEmbedding(id);
+    }
     return this.findById(id);
   }
 
   remove(id: string): boolean {
     const result = this.db.prepare('DELETE FROM memories WHERE id = ?').run(id);
     return Number(result.changes) > 0;
+  }
+
+  getEmbeddingMap(ids: string[]): Map<string, number[]> {
+    const result = new Map<string, number[]>();
+    if (ids.length === 0) return result;
+    const statement = this.db.prepare('SELECT embedding FROM memories WHERE id = ?');
+    for (const id of ids) {
+      const row = statement.get(id) as unknown as { embedding: string | null } | undefined;
+      const embedding = parseEmbedding(row?.embedding);
+      if (embedding) result.set(id, embedding);
+    }
+    return result;
+  }
+
+  updateEmbeddings(entries: Array<{ id: string; embedding: number[] | null }>): void {
+    if (entries.length === 0) return;
+    const statement = this.db.prepare('UPDATE memories SET embedding = ? WHERE id = ?');
+    for (const entry of entries) {
+      statement.run(entry.embedding ? JSON.stringify(entry.embedding) : null, entry.id);
+    }
+  }
+
+  clearEmbedding(id: string): void {
+    this.db.prepare('UPDATE memories SET embedding = NULL WHERE id = ?').run(id);
   }
 
   touch(ids: string[]): void {

@@ -89,11 +89,25 @@ export class FakeModelServer {
 
     if ((req.url ?? '').endsWith('/embeddings')) {
       const inputs: string[] = Array.isArray(body.input) ? body.input.map(String) : [String(body.input ?? '')];
-      const vocab = ['备份', '磁盘', '失败', '部署', '告警', 'docker', '视频', '模型'];
+      // 用少量“概念桶”模拟多语言 embedding：同一桶里的中英文词共享维度。
+      const conceptGroups = [
+        ['备份', 'backup'],
+        ['磁盘', 'disk'],
+        ['失败', 'failed', 'failure', 'error'],
+        ['部署', 'deploy', 'deployment'],
+        ['告警', 'alert', 'alarm'],
+        ['docker'],
+        ['视频', 'video'],
+        ['模型', 'model'],
+        ['简洁', 'concise', 'short', 'brief'],
+        ['中文', 'chinese', 'mandarin'],
+      ];
       const data = inputs.map((text, index) => ({
         index,
         object: 'embedding',
-        embedding: vocab.map((word) => (text.toLowerCase().includes(word.toLowerCase()) ? 1 : 0)),
+        embedding: conceptGroups.map((group) =>
+          group.some((word) => text.toLowerCase().includes(word.toLowerCase())) ? 1 : 0,
+        ),
       }));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ object: 'list', data, model: body.model ?? 'fake-embed' }));

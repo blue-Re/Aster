@@ -1,26 +1,55 @@
 /**
- * 检索用分词：拉丁词按空白/标点切分，CJK 连续串切成二元组（bigram）。
- * 中文没有空格，整句匹配几乎不会命中；bigram 对中文检索效果好且零依赖。
+ * 多语言检索分词：
+ * - 拉丁 / 西里尔 / 希腊 / 阿拉伯 / 天城文等有词边界的语言按完整词切分；
+ * - 中文、日文、韩文、泰文等无空格/弱空格文字按字符 bigram 切分；
+ * - 拉丁变音符号额外生成去重音形式，便于 café / cafe 互相命中。
  */
 
-const LATIN_WORD = /[a-z0-9_]+/g;
-const CJK_RUN = /[぀-ヿ㐀-䶿一-鿿가-힯]+/g;
+const WORD_RUN = /[\p{L}\p{M}\p{N}_]+/gu;
+const NO_SPACE_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]+/gu;
+const NO_SPACE_SPLIT = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]+)/u;
+
+function appendNoSpaceTokens(run: string, tokens: string[]): void {
+  const normalized = run.normalize('NFKC').toLowerCase();
+  if (normalized.length === 1) {
+    tokens.push(normalized);
+    return;
+  }
+  for (let i = 0; i < normalized.length - 1; i += 1) {
+    tokens.push(normalized.slice(i, i + 2));
+  }
+}
+
+function appendWordTokens(word: string, tokens: string[]): void {
+  const normalized = word.normalize('NFKC').toLowerCase().replace(/^_+|_+$/g, '');
+  if (!normalized) return;
+  tokens.push(normalized);
+  const folded = normalized.normalize('NFD').replace(/\p{M}+/gu, '').normalize('NFC');
+  if (folded && folded !== normalized) tokens.push(folded);
+}
 
 export function tokenizeForSearch(text: string): string[] {
   if (!text) return [];
-  const normalized = text.toLowerCase();
+  const normalized = text.normalize('NFKC').toLowerCase();
   const tokens: string[] = [];
-  for (const match of normalized.matchAll(LATIN_WORD)) {
-    tokens.push(match[0]);
-  }
-  for (const match of normalized.matchAll(CJK_RUN)) {
+
+  for (const match of normalized.matchAll(WORD_RUN)) {
     const run = match[0];
-    if (run.length === 1) {
-      tokens.push(run);
-      continue;
-    }
-    for (let i = 0; i < run.length - 1; i += 1) {
-      tokens.push(run.slice(i, i + 2));
+    if (!run) continue;
+    if (NO_SPACE_RUN.test(run)) {
+      NO_SPACE_RUN.lastIndex = 0;
+      // 同一条 run 里可能混有 “Node和SQLite” 这类中英混排，按脚本片段拆开。
+      for (const part of run.split(NO_SPACE_SPLIT)) {
+        if (!part) continue;
+        if (NO_SPACE_RUN.test(part)) {
+          NO_SPACE_RUN.lastIndex = 0;
+          appendNoSpaceTokens(part, tokens);
+        } else {
+          appendWordTokens(part, tokens);
+        }
+      }
+    } else {
+      appendWordTokens(run, tokens);
     }
   }
   return tokens;

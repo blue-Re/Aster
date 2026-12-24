@@ -38,6 +38,7 @@ function planner(body: any): Intent {
   // 记忆提炼请求
   if (system.includes('记忆整理器')) {
     const block = String(messages[messages.length - 1]?.content ?? '');
+    const latest = block.split('Latest message:').pop() ?? block;
     if (block.includes('记住我偏好')) {
       return {
         kind: 'json',
@@ -49,6 +50,30 @@ function planner(body: any): Intent {
             kind: 'preference',
             confidence: 0.95,
             reason: '用户明确表达偏好',
+          },
+        ]),
+      };
+    }
+    if (latest.includes('平时喜欢先给结论')) {
+      // 故意返回中文 key / 中文 kind，回归真实本地模型常见的非规范 JSON 输出
+      return {
+        kind: 'json',
+        content: JSON.stringify([
+          {
+            action: 'upsert',
+            key: 'Agent Harness 项目',
+            content: '用户正在开发 Agent Harness，后端使用 Node 和 SQLite',
+            kind: '工作上下文',
+            confidence: 0.9,
+            reason: '用户主动介绍长期项目',
+          },
+          {
+            action: 'upsert',
+            key: '沟通偏好',
+            content: '用户平时喜欢先给结论再解释',
+            kind: '偏好',
+            confidence: 0.88,
+            reason: '用户自然表达偏好',
           },
         ]),
       };
@@ -351,7 +376,7 @@ test('多轮对话 + 工具调用 + 记忆提炼与召回（端到端）', async
   const memoryEvent = thirdEvents.find((event) => event.type === 'memory');
   assert.ok(memoryEvent, '应收到 memory 事件');
   assert.equal(memoryEvent.items[0].action, 'created');
-  assert.equal(memoryEvent.items[0].key, 'preference_chinese');
+  assert.match(memoryEvent.items[0].key, /^preference_/);
 
   const memories = await api('/api/memory');
   assert.equal(memories.body.items.length, 1);
@@ -722,7 +747,9 @@ test('记忆 v3：来源对话 / 单对话关闭 / 导出导入', async () => {
   assert.ok(events.some((event: any) => event.type === 'memory' && event.items.length > 0));
 
   const memoryList = await api('/api/memory?includeArchived=true');
-  const item = memoryList.body.items.find((memory: any) => memory.key === 'preference_chinese');
+  const item = memoryList.body.items.find(
+    (memory: any) => memory.kind === 'preference' && memory.content === '用户偏好用中文回答',
+  );
   assert.ok(item, '应写入记忆');
   assert.equal(item.metadata.conversationId, conversationId, '记忆应记录来源对话');
 
@@ -734,7 +761,11 @@ test('记忆 v3：来源对话 / 单对话关闭 / 导出导入', async () => {
   assert.ok(!events2.some((event: any) => event.type === 'memory'), '关闭自动记忆后不再提炼');
 
   const exported = await api('/api/memory/export');
-  assert.ok(exported.body.items.some((memory: any) => memory.key === 'preference_chinese'));
+  assert.ok(
+    exported.body.items.some(
+      (memory: any) => memory.kind === 'preference' && memory.content === '用户偏好用中文回答',
+    ),
+  );
   await api(`/api/memory/${item.id}`, { method: 'DELETE' });
   const imported = await api('/api/memory/import', {
     method: 'POST',
@@ -743,7 +774,11 @@ test('记忆 v3：来源对话 / 单对话关闭 / 导出导入', async () => {
   assert.equal(imported.body.ok, true);
   assert.ok(imported.body.created >= 1);
   const after = await api('/api/memory');
-  assert.ok(after.body.items.some((memory: any) => memory.key === 'preference_chinese'));
+  assert.ok(
+    after.body.items.some(
+      (memory: any) => memory.kind === 'preference' && memory.content === '用户偏好用中文回答',
+    ),
+  );
 });
 
 test('知识引用：context 事件与步骤带 knowledgeSources', async () => {
@@ -792,6 +827,224 @@ test('知识引用：context 事件与步骤带 knowledgeSources', async () => {
   await api(`/api/knowledge-bases/${base.body.id}`, { method: 'DELETE' });
 });
 
+
+test('自动记忆：自然输入无需“记住”，非规范 key 可落库，并在无关键词时召回', async () => {
+  const model = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Fake Natural Memory Model',
+      providerType: 'openai_compatible',
+      modelName: 'fake-chat',
+      baseUrl: fake.baseUrl,
+      contextWindow: 8192,
+      maxOutputTokens: 512,
+    }),
+  });
+  const scope = `natural-memory-${Date.now()}`;
+  const agent = await api('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: '自然记忆助手',
+      modelId: model.body.id,
+      memoryScope: scope,
+      toolNames: [],
+    }),
+  });
+  const conversation = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ agentId: agent.body.id }),
+  });
+  const conversationId = conversation.body.id;
+
+  const first = await collectSse(
+    conversationId,
+    '我在做一个叫 Agent Harness 的本地桌面工作台，平时喜欢先给结论再解释。',
+  );
+  const memoryEvent = first.find((event: any) => event.type === 'memory');
+  assert.ok(memoryEvent, '自然表达应自动触发记忆写入');
+  assert.ok(memoryEvent.items.some((item: any) => item.action === 'created'));
+
+  const listed = await api(`/api/memory?scope=${encodeURIComponent(scope)}&includeArchived=true`);
+  assert.equal(listed.body.items.length, 2);
+  assert.ok(listed.body.items.every((item: any) => /^[a-z0-9][a-z0-9_.-]+$/.test(item.key)));
+  assert.ok(listed.body.items.some((item: any) => item.kind === 'work_context' && /Agent Harness/.test(item.content)));
+  assert.ok(listed.body.items.some((item: any) => item.kind === 'preference' && /先给结论/.test(item.content)));
+
+  // 第二句完全没有“习惯 / 偏好 / 项目 / Agent Harness”等关键词，仍应把核心记忆注入上下文。
+  const requestsBefore = fake.requests.length;
+  await collectSse(conversationId, '接下来按老样子来。');
+  const mainRequest = fake.requests
+    .slice(requestsBefore)
+    .map((request) => request.body)
+    .find((body) => !JSON.stringify(body.messages).includes('记忆整理器'));
+  assert.ok(mainRequest, '应记录到主对话请求');
+  const systemContent = mainRequest.messages[0].content;
+  assert.match(systemContent, /memory_context/);
+  assert.match(systemContent, /Agent Harness/);
+  assert.match(systemContent, /先给结论/);
+});
+
+
+
+test('记忆不属于某个模型：切换会话模型后仍共享同一份记忆', async () => {
+  const modelA = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Fake Model A',
+      providerType: 'openai_compatible',
+      modelName: 'fake-model-a',
+      baseUrl: fake.baseUrl,
+      contextWindow: 8192,
+      maxOutputTokens: 512,
+    }),
+  });
+  const modelB = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Fake Model B',
+      providerType: 'openai_compatible',
+      modelName: 'fake-model-b',
+      baseUrl: fake.baseUrl,
+      contextWindow: 8192,
+      maxOutputTokens: 512,
+    }),
+  });
+  const scope = `shared-model-memory-${Date.now()}`;
+  const agent = await api('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: '跨模型记忆助手',
+      modelId: modelA.body.id,
+      memoryScope: scope,
+      toolNames: [],
+    }),
+  });
+  await api('/api/memory', {
+    method: 'POST',
+    body: JSON.stringify({
+      scope,
+      content: '用户偏好用中文回答',
+      kind: 'preference',
+      confidence: 0.95,
+    }),
+  });
+  const conversation = await api('/api/conversations', {
+    method: 'POST',
+    body: JSON.stringify({ agentId: agent.body.id }),
+  });
+  const conversationId = conversation.body.id;
+
+  const firstBefore = fake.requests.length;
+  const firstEvents = await collectSse(conversationId, '请按老习惯来');
+  const firstContext = firstEvents.find((event: any) => event.type === 'context');
+  assert.ok(firstContext.plan.memoryHits >= 1);
+  const firstMain = fake.requests
+    .slice(firstBefore)
+    .map((request) => request.body)
+    .find((body) => !JSON.stringify(body.messages).includes('记忆整理器'));
+  assert.match(firstMain.messages[0].content, /用户偏好用中文回答/);
+
+  const switched = await api(`/api/conversations/${conversationId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ modelId: modelB.body.id }),
+  });
+  assert.equal(switched.status, 200);
+  assert.equal(switched.body.modelId, modelB.body.id);
+
+  const secondBefore = fake.requests.length;
+  const secondEvents = await collectSse(conversationId, '继续');
+  const secondContext = secondEvents.find((event: any) => event.type === 'context');
+  assert.ok(secondContext.plan.memoryHits >= 1, '切换模型后仍应召回同一份记忆');
+  const secondMain = fake.requests
+    .slice(secondBefore)
+    .map((request) => request.body)
+    .find((body) => !JSON.stringify(body.messages).includes('记忆整理器'));
+  assert.equal(secondMain.model, 'fake-model-b');
+  assert.match(secondMain.messages[0].content, /用户偏好用中文回答/);
+});
+
+test('记忆跨语言检索：embedding 可用时无需字面关键词即可召回', async () => {
+  const embedModel = await api('/api/models', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Fake Multilingual Embed',
+      providerType: 'openai_compatible',
+      modelName: 'fake-embed',
+      baseUrl: fake.baseUrl,
+      contextWindow: 8192,
+      capabilities: ['embedding'],
+    }),
+  });
+  await api('/api/knowledge/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ modelId: embedModel.body.id, weight: 0.9 }),
+  });
+
+  try {
+    const model = await api('/api/models', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Fake Hybrid Memory Model',
+        providerType: 'openai_compatible',
+        modelName: 'fake-chat',
+        baseUrl: fake.baseUrl,
+        contextWindow: 8192,
+        maxOutputTokens: 512,
+      }),
+    });
+    const scope = `multilingual-memory-${Date.now()}`;
+    const agent = await api('/api/agents', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: '多语言记忆助手',
+        modelId: model.body.id,
+        memoryScope: scope,
+        toolNames: [],
+      }),
+    });
+    const conversation = await api('/api/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ agentId: agent.body.id }),
+    });
+
+    // 非核心事实放在最旧位置，后面追加 10 条更新的工作上下文，确保没有向量时会被挤出 top 8。
+    await api('/api/memory', {
+      method: 'POST',
+      body: JSON.stringify({
+        scope,
+        content: '用户希望所有解释都很简洁',
+        kind: 'fact',
+        confidence: 0.9,
+      }),
+    });
+    for (let i = 0; i < 10; i += 1) {
+      await api('/api/memory', {
+        method: 'POST',
+        body: JSON.stringify({
+          scope,
+          content: `项目背景条目 ${i}`,
+          kind: 'work_context',
+          confidence: 0.9,
+        }),
+      });
+    }
+
+    const before = fake.requests.length;
+    const events = await collectSse(conversation.body.id, 'Give me concise answers');
+    const context = events.find((event: any) => event.type === 'context');
+    assert.ok(context.plan.memoryHits >= 1);
+    const mainRequest = fake.requests
+      .slice(before)
+      .map((request) => request.body)
+      .find((body) => !JSON.stringify(body.messages).includes('记忆整理器'));
+    assert.match(mainRequest.messages[0].content, /用户希望所有解释都很简洁/);
+  } finally {
+    await api('/api/knowledge/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ modelId: null }),
+    });
+  }
+});
 
 test('知识库 v2：embedding + 混合检索 + 上传 / URL 导入 / 重新索引 / 挂载过滤', async () => {
   const embedModel = await api('/api/models', {

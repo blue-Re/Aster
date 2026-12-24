@@ -5,7 +5,8 @@ import { bm25Rank } from '../../retrieval/bm25.js';
 import { jaccardSimilarity, tokenSet } from '../../retrieval/tokenize.js';
 import { HttpError } from '../../runtime/errors.js';
 import { estimateTokens, truncateToTokens } from '../../runtime/tokenizer.js';
-import type { MemoryOp } from './rules.js';
+import { EmbeddingService, cosineSimilarity } from '../embeddings/service.js';
+import { containsSensitiveMemory, type MemoryOp } from './rules.js';
 
 export type MemorySearchHit = MemoryRow & { score: number };
 
@@ -30,9 +31,11 @@ const NEAR_DUPLICATE_THRESHOLD = 0.78;
 
 export class MemoryService {
   private readonly repo: MemoryRepository;
+  private readonly embeddings: EmbeddingService;
 
   constructor(db: HarnessDb) {
     this.repo = new MemoryRepository(db);
+    this.embeddings = new EmbeddingService(db);
   }
 
   list(scope?: string, options: { includeArchived?: boolean } = {}): MemoryRow[] {
@@ -105,6 +108,128 @@ export class MemoryService {
   }
 
   /**
+   * 上下文召回：不再只靠当前句子的字面关键词。
+   * - 所有 active 记忆都较少的用户：直接按核心程度 / 相关度 / 新鲜度全部考虑；
+   * - 记忆较多时：始终保留少量核心记忆（身份、长期要求、高置信偏好），再补当前请求与最近对话相关的条目。
+   */
+  async recall(
+    query: string,
+    scope: string | string[],
+    limit = 8,
+    options: { recentContext?: string } = {},
+  ): Promise<MemorySearchHit[]> {
+    const scopes = (Array.isArray(scope) ? scope : [scope]).filter(Boolean);
+    const activeMap = new Map<string, MemoryRow>();
+    for (const item of scopes.flatMap((item) => this.repo.list({ scope: item }))) {
+      activeMap.set(item.id, item);
+    }
+    const actives = [...activeMap.values()];
+    if (actives.length === 0 || limit <= 0) return [];
+
+    const docs = actives.map((memory) => ({ id: memory.id, text: `${memory.key} ${memory.content}` }));
+    const lexical = new Map<string, number>(
+      (query.trim() ? bm25Rank(docs, query, actives.length) : []).map((hit): [string, number] => [
+        hit.id,
+        hit.score,
+      ]),
+    );
+    const contextual = new Map<string, number>(
+      (options.recentContext?.trim()
+        ? bm25Rank(docs, options.recentContext, actives.length)
+        : []
+      ).map((hit): [string, number] => [hit.id, hit.score]),
+    );
+    const maxLexical = Math.max(...lexical.values(), 1);
+    const maxContextual = Math.max(...contextual.values(), 1);
+    const now = Date.now();
+
+    // 记忆较多时启用可选 Embedding 语义召回：内存中已有向量直接复用，缺失的按批补算并落库。
+    const embeddingMap = new Map<string, number[]>();
+    let queryVector: number[] | null = null;
+    let contextVector: number[] | null = null;
+    const hybridWeight = Math.max(0, Math.min(1, this.embeddings.getHybridWeight()));
+    if (actives.length > limit && hybridWeight > 0) {
+      try {
+        const stored = this.repo.getEmbeddingMap(actives.map((memory) => memory.id));
+        for (const [id, vector] of stored) embeddingMap.set(id, vector);
+        const missing = actives.filter((memory) => !embeddingMap.has(memory.id));
+        const queryText = query.trim();
+        const contextText = options.recentContext?.trim() ?? '';
+        const inputs = [
+          ...missing.map((memory) => `${memory.kind} ${memory.content}`),
+          ...(queryText ? [queryText] : []),
+          ...(contextText ? [contextText] : []),
+        ];
+        const vectors = inputs.length > 0 ? await this.embeddings.embedTexts(inputs) : null;
+        if (vectors && vectors.length === inputs.length) {
+          let index = 0;
+          const updates: Array<{ id: string; embedding: number[] | null }> = [];
+          for (const memory of missing) {
+            const vector = vectors[index++] ?? null;
+            if (vector) {
+              embeddingMap.set(memory.id, vector);
+              updates.push({ id: memory.id, embedding: vector });
+            }
+          }
+          if (queryText) queryVector = vectors[index++] ?? null;
+          if (contextText) contextVector = vectors[index++] ?? null;
+          if (updates.length > 0) this.repo.updateEmbeddings(updates);
+        }
+      } catch {
+        // Embedding 不可用或响应异常时自动退回多语言 BM25，不阻塞对话。
+        queryVector = null;
+        contextVector = null;
+      }
+    }
+    const coreKinds = new Set<MemoryKind>(['identity', 'instruction']);
+
+    const ranked: MemorySearchHit[] = actives.map((memory) => {
+      const ageDays = Math.max(0, (now - Date.parse(memory.updatedAt)) / 86_400_000);
+      const recency = Math.exp(-ageDays / 45);
+      const usage = Math.log(1 + memory.useCount) / 10;
+      const lexicalScore = (lexical.get(memory.id) ?? 0) / maxLexical;
+      const contextScore = (contextual.get(memory.id) ?? 0) / maxContextual;
+      const vector = embeddingMap.get(memory.id);
+      const semanticScore =
+        queryVector && vector
+          ? Math.max(0, cosineSimilarity(queryVector, vector)) * 0.85 +
+            (contextVector ? Math.max(0, cosineSimilarity(contextVector, vector)) * 0.15 : 0)
+          : 0;
+      const isCore =
+        coreKinds.has(memory.kind) ||
+        (memory.kind === 'preference' && memory.confidence >= 0.8);
+      const score =
+        lexicalScore * 4 +
+        contextScore * 1.25 +
+        semanticScore * 4 * hybridWeight +
+        (isCore ? 3 : 0) +
+        memory.confidence * 0.6 +
+        recency * 0.25 +
+        usage;
+      return { ...memory, score };
+    });
+    ranked.sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt));
+
+    if (ranked.length <= limit) return ranked;
+
+    const selected = new Map<string, MemorySearchHit>();
+    const coreLimit = Math.min(4, Math.max(1, Math.floor(limit / 2)));
+    const core = ranked
+      .filter(
+        (memory) =>
+          coreKinds.has(memory.kind) ||
+          (memory.kind === 'preference' && memory.confidence >= 0.8),
+      )
+      .slice(0, coreLimit);
+    for (const memory of core) selected.set(memory.id, memory);
+    for (const memory of ranked) {
+      if (selected.size >= limit) break;
+      selected.set(memory.id, memory);
+    }
+    return [...selected.values()].sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  /**
    * 应用提炼出的记忆操作：upsert（新建/更新）、archive（归档）。
    * 带近重复检测与置信度保护，避免记忆被低质量内容污染。
    */
@@ -118,6 +243,17 @@ export class MemoryService {
     const results: MemoryEventItem[] = [];
 
     for (const op of ops) {
+      if (op.action === 'upsert' && containsSensitiveMemory(op.content)) {
+        results.push({
+          action: 'skipped',
+          key: 'sensitive_content_skipped',
+          content: '[敏感信息未写入]',
+          kind: op.kind,
+          confidence: op.confidence,
+          reason: '包含敏感信息，未写入长期记忆',
+        });
+        continue;
+      }
       if (op.action === 'archive') {
         const existing = this.repo.findByKey(scope, op.key);
         if (existing && existing.status === 'active') {

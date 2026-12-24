@@ -435,6 +435,13 @@ const MIGRATIONS: Migration[] = [
         AND json_valid(tool_names);
     `,
   },
+  {
+    version: 13,
+    name: 'memory-embeddings',
+    sql: `
+      ALTER TABLE memories ADD COLUMN embedding TEXT;
+    `,
+  },
 ];
 
 function nowIso(): string {

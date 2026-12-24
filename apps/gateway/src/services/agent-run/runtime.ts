@@ -36,8 +36,8 @@ import { waitForInteraction } from '../../runtime/interactions.js';
 import { readFileText, resolveWorkspacePath } from '../../runtime/workspace.js';
 import { KnowledgeService } from '../knowledge/service.js';
 import { McpManager, type McpToolBinding } from '../mcp/manager.js';
-import { extractMemoriesWithModel } from '../memory/extract.js';
-import { extractByRules } from '../memory/rules.js';
+import { extractMemoriesWithModel, mergeMemoryOps } from '../memory/extract.js';
+import { extractByRules, type MemoryOp } from '../memory/rules.js';
 import { MemoryService } from '../memory/service.js';
 import { buildEngineeringBaselineBlock, collectRules, shouldInjectEngineeringBaseline } from '../rules/service.js';
 import { buildSkillsBlock, listSkills } from '../skills/service.js';
@@ -61,7 +61,7 @@ import { getModelSecret } from '../../runtime/secrets/index.js';
 const TOOL_RESULT_MAX_CHARS = 8000;
 const MEMORY_BLOCK_MAX_TOKENS = 800;
 const KNOWLEDGE_BLOCK_MAX_TOKENS = 1000;
-const MEMORY_RECALL_LIMIT = 6;
+const MEMORY_RECALL_LIMIT = 8;
 const KNOWLEDGE_RECALL_LIMIT = 5;
 
 export function truncateToolResult(text: string, maxChars = config.toolResultMaxChars): string {
@@ -274,9 +274,19 @@ export class AgentRuntime {
         });
       }
 
-      // 2. 召回记忆与知识
+      // 2. 召回记忆与知识（记忆不只依赖当前句子的字面关键词）
+      const priorUserContext = this.messages
+        .listByConversation(conversationId)
+        .filter((message) => message.id !== userMessage.id && message.role === 'user')
+        .slice(-3)
+        .map((message) => message.content.replace(/\s+/g, ' ').trim().slice(0, 500));
+      const recentMemoryContext = [conversation.summary?.slice(0, 600) ?? '', ...priorUserContext]
+        .filter(Boolean)
+        .join('\n');
       const memoryHits = allowMemory
-        ? this.memoryService.search(input, memoryScopes, MEMORY_RECALL_LIMIT)
+        ? await this.memoryService.recall(input, memoryScopes, MEMORY_RECALL_LIMIT, {
+            recentContext: recentMemoryContext,
+          })
         : [];
       const knowledgeHits = allowKnowledge
         ? await this.knowledgeService.search(input, mountedKnowledgeBaseIds, KNOWLEDGE_RECALL_LIMIT)
@@ -815,7 +825,16 @@ export class AgentRuntime {
       // 6. 记忆提炼（失败不影响回答交付；被取消时跳过）
       let memoryItems: MemoryEventItem[] = [];
       if (memoryEnabled && finalText.trim()) {
-        memoryItems = await this.extractMemories(provider, model, input, finalText, agent.memoryScope, signal, conversationId);
+        memoryItems = await this.extractMemories(
+          provider,
+          model,
+          input,
+          finalText,
+          agent.memoryScope,
+          signal,
+          conversationId,
+          { userMessageSeq: userMessage.seq, includeExisting: allowMemory },
+        );
         if (memoryItems.length > 0) {
           steps.push({ type: 'memory', items: memoryItems });
           emit({ type: 'memory', items: memoryItems });
@@ -1134,26 +1153,47 @@ export class AgentRuntime {
     scope: string,
     signal: AbortSignal,
     conversationId: string,
+    options: { userMessageSeq: number; includeExisting: boolean },
   ): Promise<MemoryEventItem[]> {
     try {
-      const existing = this.memoryService
-        .list(scope)
-        .slice(0, 30)
-        .map((memory) => ({ key: memory.key, content: memory.content }));
+      // 云端模型不允许读取本地记忆时，不要把已有记忆内容发给它做去重。
+      const existing = options.includeExisting
+        ? this.memoryService
+            .list(scope)
+            .slice(0, 30)
+            .map((memory) => ({ key: memory.key, content: memory.content, kind: memory.kind }))
+        : [];
 
-      let ops = null;
+      // 给提炼模型少量最近上下文，便于理解“按刚才的风格”“那个项目”等指代。
+      const recentConversation = this.messages
+        .listByConversation(conversationId)
+        .filter(
+          (message) =>
+            message.seq < options.userMessageSeq &&
+            (message.role === 'user' || message.role === 'assistant'),
+        )
+        .slice(-6)
+        .map(
+          (message) =>
+            `${message.role === 'user' ? '用户' : '助手'}：${message.content.replace(/\s+/g, ' ').trim().slice(0, 600)}`,
+        )
+        .filter((line) => !line.endsWith('：'))
+        .join('\n');
+
+      let modelOps: MemoryOp[] | null = null;
       if (model.provider !== 'mock') {
-        ops = await extractMemoriesWithModel(provider, model.modelName, {
+        modelOps = await extractMemoriesWithModel(provider, model.modelName, {
           userText: userInput,
           assistantText: assistantOutput,
+          recentConversation,
           existing,
           signal: AbortSignal.any([signal, AbortSignal.timeout(config.internalModelTimeoutMs)]),
         });
       }
-      if (ops === null) {
-        // 模型提炼不可用 → 规则兜底（只看用户输入）
-        ops = extractByRules(userInput);
-      }
+
+      // 模型负责自然表达与上下文细节，规则负责直接事实；合并时过滤示例照抄、一次性命令、低置信与敏感内容。
+      const existingKeys = new Set(existing.map((memory) => memory.key));
+      const ops = mergeMemoryOps(userInput, modelOps, extractByRules(userInput), existingKeys);
       if (ops.length === 0) return [];
       return this.memoryService.applyOps(scope, ops, 'conversation', { conversationId });
     } catch (error) {

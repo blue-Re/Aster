@@ -2098,6 +2098,18 @@ h4.md-heading {
 
 /* Memory ------------------------------------------------------------ */
 
+.memory-auto-note {
+  margin: -4px 0 6px;
+}
+
+.memory-language-note {
+  margin: 0 0 14px;
+}
+
+.memory-manage-actions {
+  margin-bottom: 12px;
+}
+
 .memory-toolbar {
   display: flex;
   align-items: center;
