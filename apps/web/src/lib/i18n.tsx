@@ -60,8 +60,8 @@ const DICT: Record<string, [string, string]> = {
   // 设置
   'settings.title': ['设置', 'Settings'],
   'settings.desc': [
-    '模型接入、助手配置、扩展（MCP / 技能 / 命令 / 规则）、自动化与本地数据。',
-    'Models, assistants, extensions (MCP / skills / commands / rules), automation and local data.',
+    '管理模型、助手、自动化与外观；自定义服务、规则、数据和排障放在高级设置。',
+    'Manage models, assistants, automation and appearance; integrations, rules, data and diagnostics live under Advanced.',
   ],
   'settings.tab.models': ['模型', 'Models'],
   'settings.tab.agents': ['助手', 'Assistants'],
@@ -70,6 +70,7 @@ const DICT: Record<string, [string, string]> = {
   'settings.tab.automation': ['自动化', 'Automation'],
   'settings.tab.general': ['通用', 'General'],
   'settings.tab.data': ['数据与备份', 'Data & backup'],
+  'settings.tab.advanced': ['高级', 'Advanced'],
 
   // 设置 → 通用
   'general.appearance': ['外观', 'Appearance'],

@@ -6,6 +6,7 @@ import { Select } from '../../components/select';
 import { useI18n } from '../../lib/i18n';
 import { useAppData } from '../../state/app';
 import type {
+  DiagnosticsOverview,
   EvalAssertion,
   EvalAssertionType,
   EvalCase,
@@ -87,6 +88,14 @@ function downloadText(filename: string, text: string, mime: string): void {
   URL.revokeObjectURL(url);
 }
 
+
+function formatDurationMs(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return '—';
+  if (value < 1000) return `${Math.round(value)} ms`;
+  if (value < 60_000) return `${(value / 1000).toFixed(1)} s`;
+  return `${(value / 60_000).toFixed(1)} min`;
+}
+
 function AssertionBadge({ assertion }: { assertion: EvalAssertion }) {
   return (
     <span className="assertion-chip">
@@ -160,6 +169,7 @@ export function EvalsPage() {
   const [savingCase, setSavingCase] = useState(false);
   const [running, setRunning] = useState(false);
   const [overrideModelId, setOverrideModelId] = useState('');
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsOverview | null>(null);
 
   const loadSuites = useCallback(async () => {
     try {
@@ -180,6 +190,10 @@ export function EvalsPage() {
       .workspaces()
       .then(setWorkspaces)
       .catch(() => setWorkspaces([]));
+    api
+      .diagnosticsOverview()
+      .then(setDiagnostics)
+      .catch(() => setDiagnostics(null));
   }, [loadSuites]);
 
   const loadSuiteDetail = useCallback(async (suiteId: string) => {
@@ -289,6 +303,7 @@ export function EvalsPage() {
       await loadSuites();
       await loadSuiteDetail(selectedId);
       setCurrentRun(run);
+      api.diagnosticsOverview().then(setDiagnostics).catch(() => undefined);
       setNotice(`评测完成：${run.passed}/${run.total} 通过`);
     } catch (reason: any) {
       setError(reason?.message ?? '运行评测失败');
@@ -354,6 +369,118 @@ export function EvalsPage() {
         )}
 
         <div className="stack">
+          {diagnostics && (
+            <section className="panel-card">
+              <div className="panel-head">
+                <h2 className="panel-title">Harness 运行体检</h2>
+                <span className="panel-sub">最近 {diagnostics.quality.windowDays} 天 · 用同一组任务持续对比</span>
+              </div>
+              <p className="panel-note">
+                这里只统计本机真实运行记录，不代表与其它产品的绝对排名。比较 Harness 时应固定同一模型、同一任务集和同一环境，再看任务完成率、延迟与失败恢复。
+              </p>
+              <div className="stat-grid diagnostics-stat-grid">
+                <div className="stat">
+                  <span>任务成功率</span>
+                  <strong>
+                    {diagnostics.quality.successRate === null
+                      ? '—'
+                      : `${Math.round(diagnostics.quality.successRate * 100)}%`}
+                  </strong>
+                  <small>
+                    {diagnostics.quality.succeeded} 成功 / {diagnostics.quality.totalRuns} 次运行
+                  </small>
+                </div>
+                <div className="stat">
+                  <span>P50 响应</span>
+                  <strong>{formatDurationMs(diagnostics.quality.p50DurationMs)}</strong>
+                  <small>已完成运行的耗时中位数</small>
+                </div>
+                <div className="stat">
+                  <span>P95 响应</span>
+                  <strong>{formatDurationMs(diagnostics.quality.p95DurationMs)}</strong>
+                  <small>用于观察长尾边界</small>
+                </div>
+                <div className="stat">
+                  <span>平均工具步骤</span>
+                  <strong>{diagnostics.quality.avgToolSteps}</strong>
+                  <small>
+                    失败 {diagnostics.quality.failed} · 取消 {diagnostics.quality.cancelled}
+                  </small>
+                </div>
+              </div>
+              <div className="diagnostic-capabilities">
+                <span className="diagnostic-item">
+                  <span className={`status-pill ${diagnostics.capabilities.models.enabled > 0 ? 'connected' : 'unknown'}`}>
+                    模型 {diagnostics.capabilities.models.enabled}/{diagnostics.capabilities.models.total}
+                  </span>
+                  <small>{diagnostics.capabilities.models.toolCapable} 个支持工具调用</small>
+                </span>
+                <span className="diagnostic-item">
+                  <span
+                    className={`status-pill ${
+                      diagnostics.capabilities.computer.supported &&
+                      diagnostics.capabilities.computer.accessibilityTrusted !== false
+                        ? 'connected'
+                        : 'unknown'
+                    }`}
+                  >
+                    Computer Use
+                  </span>
+                  <small>
+                    {!diagnostics.capabilities.computer.supported
+                      ? '当前平台不支持'
+                      : diagnostics.capabilities.computer.backend === 'windows'
+                        ? diagnostics.capabilities.computer.powershellAvailable
+                          ? 'Windows 适配器已就绪，待真机复验'
+                          : 'PowerShell 不可用'
+                        : diagnostics.capabilities.computer.accessibilityTrusted
+                          ? 'macOS 权限已就绪'
+                          : '需要系统权限'}
+                  </small>
+                </span>
+                <span className="diagnostic-item">
+                  <span className={`status-pill ${diagnostics.capabilities.ssh.available ? 'connected' : 'error'}`}>
+                    SSH
+                  </span>
+                  <small>{diagnostics.capabilities.ssh.available ? '远程执行可用' : '未检测到 SSH 客户端'}</small>
+                </span>
+                <span className="diagnostic-item">
+                  <span className="status-pill unknown">知识库</span>
+                  <small>
+                    {diagnostics.capabilities.knowledge.documents} 篇资料 · {diagnostics.capabilities.knowledge.chunks} 个片段
+                    {diagnostics.capabilities.knowledge.failedDocuments > 0
+                      ? ` · ${diagnostics.capabilities.knowledge.failedDocuments} 篇需重试`
+                      : ''}
+                  </small>
+                </span>
+                <span className="diagnostic-item">
+                  <span className={`status-pill ${diagnostics.capabilities.rules.enabled ? 'connected' : 'disabled'}`}>
+                    规则
+                  </span>
+                  <small>
+                    {diagnostics.capabilities.rules.enabled
+                      ? `${diagnostics.capabilities.rules.files} 个全局规则文件 · ${diagnostics.capabilities.rules.workspaceCount} 个工作区`
+                      : '已关闭'}
+                  </small>
+                </span>
+                <span className="diagnostic-item">
+                  <span className="status-pill unknown">记忆</span>
+                  <small>{diagnostics.capabilities.memory.active} 条有效记忆</small>
+                </span>
+              </div>
+              {diagnostics.quality.errorBreakdown.length > 0 && (
+                <div className="diagnostic-errors">
+                  <span className="muted-text">失败分类：</span>
+                  {diagnostics.quality.errorBreakdown.map((item) => (
+                    <span className="assertion-chip" key={item.category}>
+                      {item.label} × {item.count}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="panel-card">
             <div className="panel-head">
               <h2 className="panel-title">评测套件</h2>

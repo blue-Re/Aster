@@ -11,6 +11,7 @@ export type Intent =
       usage?: FakeUsage;
     }
   | { kind: 'error'; status: number; message: string }
+  | { kind: 'raw_sse'; chunks: string[] }
   /** 以非流式 JSON 返回（complete() 调用，或模拟忽略 stream 参数的服务） */
   | { kind: 'json'; content: string; usage?: FakeUsage };
 
@@ -110,6 +111,17 @@ export class FakeModelServer {
     }
 
     const wantsStream = body.stream === true;
+
+    if (intent.kind === 'raw_sse') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      for (const chunk of intent.chunks) res.write(chunk);
+      res.end();
+      return;
+    }
 
     if (intent.kind === 'json' || !wantsStream) {
       const content =

@@ -916,6 +916,7 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
   const [items, setItems] = useState<RuleItem[]>([]);
   const [userPath, setUserPath] = useState('');
   const [totalChars, setTotalChars] = useState(0);
+  const [template, setTemplate] = useState('');
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -928,6 +929,7 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
       setItems(result.items);
       setUserPath(result.userPath);
       setTotalChars(result.totalChars);
+      setTemplate(result.template ?? '');
       const userRule = result.items.find((item) => item.id === 'user:AGENTS.md');
       setContent(userRule?.content ?? '');
       setError('');
@@ -977,7 +979,7 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
         </button>
       </div>
       <p className="panel-sub panel-sub-block">
-        每次运行前自动把用户级规则（<span className="mono">{userPath || '<dataDir>/AGENTS.md'}</span> 与{' '}
+        编码任务会优先遵守项目级规则；每次运行前自动把用户级规则（<span className="mono">{userPath || '<dataDir>/AGENTS.md'}</span> 与{' '}
         <span className="mono">&lt;dataDir&gt;/rules/*.md</span>）和项目级规则（
         <span className="mono">&lt;工作区&gt;/AGENTS.md</span> 与{' '}
         <span className="mono">&lt;工作区&gt;/.agent-harness/rules/*.md</span>）注入系统提示。当前状态：
@@ -1032,6 +1034,17 @@ function RulesSection({ workspaceId }: { workspaceId: string }) {
           <small className="field-hint">保存后写入用户数据目录，对所有工作区的对话生效（项目级规则请在仓库里放 AGENTS.md）</small>
         </label>
         <div className="form-actions">
+          {template && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                if (!content.trim() || window.confirm('用工程规范模板替换当前编辑器内容？')) setContent(template);
+              }}
+            >
+              插入工程规范模板
+            </button>
+          )}
           <button type="submit" className="btn btn-primary btn-sm">
             保存用户规则
           </button>

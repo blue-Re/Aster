@@ -1,5 +1,31 @@
 # Changelog
 
+## 未发布 — v1.2 可信执行与能力边界
+
+### 新增
+
+- **SSH 远程执行**：新增内置 `ssh_exec` 工具，复用系统 OpenSSH / `~/.ssh/config` / 私钥 / ssh-agent，非交互执行远端命令；支持端口、cwd 转义、连接/总超时、取消、stdout/stderr 截断与 spill、可读错误（认证 / DNS / 端口 / 主机密钥 / 超时）和只读 / 逐次确认 / 自动权限策略。
+- **Windows Computer Use 适配层**：`computer` 在 macOS 之外增加 Windows PowerShell + Win32 / System.Drawing 实现，覆盖 state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key；普通桌面无需辅助功能授权，锁屏与 UAC 提权窗口明确受限。**当前为代码完成，真机验收留待 Windows 设备。**
+- **运行体检**：新增 `GET /api/diagnostics/overview` 与评测页“Harness 运行体检”，展示最近 14 天成功率、P50/P95、平均工具步骤、失败分类，以及模型 / 工具 / Computer Use / SSH / 规则 / 知识库 / 记忆能力状态。
+- **云端模型边界分类**：`ProviderError` 增加 category / code / retryAfterMs，覆盖 auth、not_found、rate_limit、timeout、network、server、invalid_request、context_length、protocol；非法 SSE JSON、空响应、流中断、Retry-After 与连接测试都返回稳定分类和可操作提示。
+- **工程规范基线**：编码类助手额外注入 `<engineering_baseline>`，要求先读项目规则与相邻实现、沿用命名和目录、最小改动、用项目脚本验证、检查 diff；项目规则优先于用户规则。规则页可插入“项目编码规范”模板。
+- **知识库交互改版**：保持服务端自动解析/切块/索引不变，UI 改用“添加资料 / 知识片段 / 可以选择关键词或智能检索 / 重建索引”等用户语言；Embedding 与权重收进折叠的“高级检索设置”。明确提示用户不需要手动切分。
+- **前端分包**：Chat / Library / Settings / Evals 使用路由级动态加载，React 与 React Router 拆为 vendor chunk；主入口从单包变为多个按需加载 chunk。
+
+### 变更
+
+- **设置信息架构收敛**：顶层标签从「模型 / 助手 / 工具 / 扩展 / 自动化 / 通用 / 数据与备份」7 项收敛为「模型 / 助手 / 自动化 / 通用 / 高级」5 项；旧 `tools / extensions / data` 链接自动映射到「高级」对应分区。
+- **工具从函数清单改为能力组**：助手编辑页默认只展示基础信息、工作区与编码、联网检索、电脑操控、远程服务器、任务与扩展 6 个能力组；单个函数名只在“查看单个工具”或高级页“开发者详情”中展开，助手列表改为能力摘要。
+- **技术参数降噪**：模型协议 / 环境变量 / 上下文窗口 / 输出 / 温度折叠到高级设置；助手系统提示词 / 执行步数 / 记忆范围折叠；通用页诊断与支持折叠；数据页数据库路径 / Gateway / 运行计数折叠到“运行详情（开发者）”。
+
+### 验证
+
+- `pnpm lint`、`pnpm build`、`pnpm test` 通过；Gateway 测试 69 / 69，Web Markdown 4 / 4。
+- 浏览器验收：5 个顶层标签、旧 `?tab=tools|extensions|data` 映射、模型高级参数折叠、助手能力组与单个工具展开、通用诊断折叠、高级能力页默认隐藏 22 个工具清单均通过。
+- SSH 用可替换 ssh 二进制验证参数、stdout、认证失败与权限策略；真实远端连接需用户提供主机凭据后另行验证。
+- Windows Computer Use 的按键与坐标映射有单测，TypeScript / Vite 构建通过；PowerShell 脚本需 Windows 真机逐项复验。
+- Vite 构建产物拆为 index / vendor-react / vendor-router / chat / library / settings / evals；原单 JS 约 550KB，现最大初始 vendor 约 217KB（gzip 69KB），页面 chunk 19–79KB。
+
 ## 未发布 — v1.1 Computer Use + 编码闭环
 
 ### 新增

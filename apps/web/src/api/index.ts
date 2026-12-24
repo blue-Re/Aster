@@ -6,6 +6,7 @@ import type {
   ComputerStatus,
   Conversation,
   ConversationDetail,
+  DiagnosticsOverview,
   DiscoveredModel,
   EvalCase,
   EvalRun,
@@ -73,6 +74,8 @@ const json = (method: string, body?: unknown): RequestInit => ({
 
 export const api = {
   health: () => request<Health>('/health'),
+  diagnosticsOverview: (days?: number) =>
+    request<DiagnosticsOverview>(`/diagnostics/overview${days ? `?days=${days}` : ''}`),
 
   // 模型
   models: async () => (await request<{ items: Model[] }>('/models')).items,
@@ -87,7 +90,16 @@ export const api = {
     apiKey?: string;
     apiKeyEnv?: string | null;
     modelId?: string;
-  }) => request<{ ok: boolean; latencyMs?: number; message: string }>('/models/test', json('POST', payload)),
+  }) =>
+      request<{
+        ok: boolean;
+        latencyMs?: number;
+        message: string;
+        category?: string;
+        code?: string | null;
+        httpStatus?: number;
+        retryable?: boolean;
+      }>('/models/test', json('POST', payload)),
   discoverRemoteModels: (payload: {
     baseUrl?: string | null;
     apiKey?: string;
@@ -360,7 +372,13 @@ export const api = {
   deleteCommand: (name: string) => request<void>(`/commands/${encodeURIComponent(name)}`, json('DELETE')),
   rules: (workspaceId?: string) => {
     const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
-    return request<{ enabled: boolean; items: RuleItem[]; totalChars: number; userPath: string }>(`/rules${query}`);
+    return request<{
+      enabled: boolean;
+      items: RuleItem[];
+      totalChars: number;
+      userPath: string;
+      template: string;
+    }>(`/rules${query}`);
   },
   saveUserRules: (content: string) =>
     request<{ ok: boolean; enabled: boolean; items: RuleItem[]; totalChars: number }>(

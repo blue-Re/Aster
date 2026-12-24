@@ -295,11 +295,14 @@ function KnowledgePanel() {
         <div className="stack">
           <section className="panel-card">
             <div className="panel-head">
-              <h2 className="panel-title">添加文档</h2>
+              <h2 className="panel-title">添加资料</h2>
               <span className="panel-sub">
                 {selectedBase ? `添加到「${selectedBase.name}」` : '先选择左侧知识库'}
               </span>
             </div>
+            <p className="panel-note">
+              你不需要手动切分。资料上传或粘贴后，服务端会自动解析、分段并建立索引，完成后即可直接用于提问。
+            </p>
             <div
               className="upload-row"
               onDragOver={(event) => event.preventDefault()}
@@ -309,7 +312,7 @@ function KnowledgePanel() {
               }}
             >
               <label className="btn btn-ghost btn-sm upload-label">
-                {uploading ? '解析中…' : '上传文件（可拖拽）'}
+                {uploading ? '正在处理…' : '上传文件（也可拖到这里）'}
                 <input
                   type="file"
                   multiple
@@ -321,24 +324,24 @@ function KnowledgePanel() {
                   hidden
                 />
               </label>
-              <span className="upload-hint">支持 md / txt / html / json / csv / pdf / docx（本地解析）</span>
+              <span className="upload-hint">支持 md / txt / html / json / csv / pdf / docx</span>
             </div>
             <form className="inline-form url-import-form" onSubmit={importFromUrl}>
               <input
                 value={urlInput}
                 onChange={(event) => setUrlInput(event.target.value)}
-                placeholder="或粘贴网页 URL 导入…"
+                placeholder="粘贴网页 URL，导入后自动建立索引…"
                 aria-label="导入网页 URL"
               />
               <button className="btn btn-ghost btn-sm" type="submit" disabled={!selected || !urlInput.trim() || urlBusy}>
-                {urlBusy ? '抓取中…' : '导入 URL'}
+                {urlBusy ? '正在抓取…' : '导入网页'}
               </button>
             </form>
             <form className="form-stack" onSubmit={createDoc}>
               <input
                 value={docTitle}
                 onChange={(event) => setDocTitle(event.target.value)}
-                placeholder="文档标题"
+                placeholder="资料标题"
                 aria-label="文档标题"
                 required
               />
@@ -346,7 +349,7 @@ function KnowledgePanel() {
                 value={docContent}
                 onChange={(event) => setDocContent(event.target.value)}
                 rows={6}
-                placeholder="粘贴要让 Agent 召回的内容…支持多段落，会自动按段落 / 句子边界切块"
+                placeholder="粘贴或输入资料内容，系统会自动整理成可检索的知识片段…"
                 aria-label="文档内容"
                 required
               />
@@ -356,7 +359,7 @@ function KnowledgePanel() {
                   type="submit"
                   disabled={!selected || !docTitle.trim() || !docContent.trim()}
                 >
-                  切分并索引
+                  添加到知识库
                 </button>
               </div>
             </form>
@@ -364,93 +367,67 @@ function KnowledgePanel() {
 
           <section className="panel-card">
             <div className="panel-head">
-              <h2 className="panel-title">文档</h2>
+              <h2 className="panel-title">已添加资料</h2>
               <span className="panel-sub">{documents.length} 篇</span>
             </div>
             {documents.length === 0 ? (
               <div className="empty-state">
-                {selected ? '这个知识库还没有文档。' : '选择一个知识库后查看文档。'}
+                {selected ? '这个知识库还没有资料，先在上方添加一篇。' : '选择一个知识库后查看资料。'}
               </div>
             ) : (
               <div className="doc-list">
-                {documents.map((doc) => (
-                  <div className="doc-item" key={doc.id}>
-                    <div className="doc-main">
-                      <span className="doc-title">{doc.title}</span>
-                      <span className="doc-meta">
-                        {doc.chunkCount ?? 0} chunks ·{' '}
-                        {doc.indexStatus === 'embedded'
-                          ? `向量 ${doc.embeddedChunks ?? 0}/${doc.chunkCount ?? 0}`
-                          : doc.indexStatus === 'failed'
-                            ? `向量索引失败：${doc.indexError ?? ''}`
-                            : '仅 BM25（未向量化）'}{' '}
-                        · {new Date(doc.createdAt).toLocaleDateString()}
+                {documents.map((doc) => {
+                  const failed = doc.indexStatus === 'failed';
+                  const embedded = doc.indexStatus === 'embedded';
+                  return (
+                    <div className="doc-item" key={doc.id}>
+                      <div className="doc-main">
+                        <span className="doc-title">{doc.title}</span>
+                        <span className={`doc-meta ${failed ? 'danger-text' : ''}`}>
+                          {failed
+                            ? `索引失败：${doc.indexError || '请稍后重试'}`
+                            : `可用于提问 · ${embedded ? '智能检索' : '关键词检索'} · ${doc.chunkCount ?? 0} 个知识片段`}
+                          {' · '}
+                          {new Date(doc.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <span className="doc-actions">
+                        {failed ? (
+                          <button className="link-btn" onClick={() => void reindexDoc(doc)}>
+                            重试处理
+                          </button>
+                        ) : (
+                          <button className="link-btn" onClick={() => void reindexDoc(doc)} title="内容更新或检索异常时重建即可">
+                            重建索引
+                          </button>
+                        )}
+                        <button className="link-btn danger" onClick={() => void removeDoc(doc)}>
+                          删除
+                        </button>
                       </span>
                     </div>
-                    <span className="doc-actions">
-                      <button className="link-btn" onClick={() => void reindexDoc(doc)}>
-                        重新索引
-                      </button>
-                      <button className="link-btn danger" onClick={() => void removeDoc(doc)}>
-                        删除
-                      </button>
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
 
           <section className="panel-card">
             <div className="panel-head">
-              <h2 className="panel-title">检索测试</h2>
+              <h2 className="panel-title">验证检索</h2>
               <span className="panel-sub">
-                {embedding?.configured ? `混合检索 · ${embedding.modelName}` : 'BM25 · 中文分词（未配置向量模型）'}
+                {embedding?.configured ? `智能检索已启用 · ${embedding.modelName}` : '关键词检索 · 无需额外配置'}
               </span>
             </div>
-            <div className="embedding-row">
-              <label className="field embedding-field">
-                <span>Embedding 模型（向量检索，可选）</span>
-                <Select
-                  value={embedding?.modelId ?? ''}
-                  options={[
-                    { value: '', label: '不使用向量（仅 BM25）' },
-                    ...embeddingModels.map((model) => ({ value: model.id, label: `${model.name} · ${model.modelName}` })),
-                  ]}
-                  onChange={(value) => void saveEmbedding(value || null)}
-                  ariaLabel="Embedding 模型"
-                  variant="field"
-                />
-              </label>
-              <label className="weight-field">
-                <span>向量权重 {weight.toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={weight}
-                  onChange={(event) => setWeight(Number(event.target.value))}
-                  onMouseUp={() => void saveEmbedding(embedding?.modelId ?? null, weight)}
-                  onTouchEnd={() => void saveEmbedding(embedding?.modelId ?? null, weight)}
-                  disabled={!embedding?.configured || savingEmbedding}
-                />
-              </label>
-            </div>
-            {embeddingModels.length === 0 && (
-              <p className="panel-note">
-                还没有声明「向量（Embedding）」能力的模型：到 设置 → 模型 新建一个（例如 Ollama 的 nomic-embed-text），并把能力勾选为「向量」。
-              </p>
-            )}
             <form className="search-form" onSubmit={search}>
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="输入一个问题，看看会召回哪些片段…"
+                placeholder="输入一个问题，看看 Agent 会找到哪些资料…"
                 aria-label="检索测试"
               />
               <button className="btn btn-ghost btn-sm" type="submit" disabled={searching}>
-                {searching ? '检索中…' : '检索'}
+                {searching ? '检索中…' : '验证检索'}
               </button>
             </form>
             <div className="search-results">
@@ -459,18 +436,55 @@ function KnowledgePanel() {
                   <div className="result-card" key={result.id}>
                     <div className="result-head">
                       <strong>{result.title}</strong>
-                      <span className="result-score">
-                        {result.mode ? `${result.mode} · ` : ''}
-                        {result.score.toFixed(2)}
-                      </span>
+                      <span className="result-score">{result.mode === 'hybrid' ? '智能检索' : '关键词检索'}</span>
                     </div>
                     <p>{result.content}</p>
                   </div>
                 ))
               ) : (
-                <div className="empty-state compact">输入问题测试召回结果</div>
+                <div className="empty-state compact">输入问题验证召回结果；这里只用于检查，不影响正常对话。</div>
               )}
             </div>
+            <details className="advanced-panel">
+              <summary>高级检索设置</summary>
+              <p className="panel-note">
+                默认的关键词检索已经可用。配置向量模型后会提高同义表达和语义问题的召回率；不知道如何选择时保持默认即可。
+              </p>
+              <div className="embedding-row">
+                <label className="field embedding-field">
+                  <span>向量模型（可选）</span>
+                  <Select
+                    value={embedding?.modelId ?? ''}
+                    options={[
+                      { value: '', label: '不使用向量（仅关键词检索）' },
+                      ...embeddingModels.map((model) => ({ value: model.id, label: `${model.name} · ${model.modelName}` })),
+                    ]}
+                    onChange={(value) => void saveEmbedding(value || null)}
+                    ariaLabel="Embedding 模型"
+                    variant="field"
+                  />
+                </label>
+                <label className="weight-field">
+                  <span>向量权重 {weight.toFixed(2)}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={weight}
+                    onChange={(event) => setWeight(Number(event.target.value))}
+                    onMouseUp={() => void saveEmbedding(embedding?.modelId ?? null, weight)}
+                    onTouchEnd={() => void saveEmbedding(embedding?.modelId ?? null, weight)}
+                    disabled={!embedding?.configured || savingEmbedding}
+                  />
+                </label>
+              </div>
+              {embeddingModels.length === 0 && (
+                <p className="panel-note">
+                  还没有声明「向量」能力的模型。需要时可在 设置 → 模型 中添加（例如 Ollama 的 nomic-embed-text）。
+                </p>
+              )}
+            </details>
           </section>
         </div>
       </div>

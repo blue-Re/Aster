@@ -13,7 +13,7 @@ import { RunRepository } from '../../repositories/runs.js';
 import { ApprovalRepository } from '../../repositories/approvals.js';
 import { FileChangeRepository } from '../../repositories/file-changes.js';
 import { WorkspaceRepository } from '../../repositories/workspaces.js';
-import { HttpError, errorMessage, isAbortError } from '../../runtime/errors.js';
+import { HttpError, ProviderError, errorMessage, isAbortError } from '../../runtime/errors.js';
 import { logger } from '../../runtime/logger/index.js';
 import {
   evaluateMcpToolPolicy,
@@ -31,7 +31,7 @@ import { McpManager, type McpToolBinding } from '../mcp/manager.js';
 import { extractMemoriesWithModel } from '../memory/extract.js';
 import { extractByRules } from '../memory/rules.js';
 import { MemoryService } from '../memory/service.js';
-import { collectRules } from '../rules/service.js';
+import { buildEngineeringBaselineBlock, collectRules, shouldInjectEngineeringBaseline } from '../rules/service.js';
 import { buildSkillsBlock, listSkills } from '../skills/service.js';
 import { runSubagentTasks, type SubagentTaskInput } from '../subagents/run.js';
 import {
@@ -291,7 +291,15 @@ export class AgentRuntime {
       });
 
       const extraContext = this.buildExtraContext(input, workspaceRoot, permissionMode, planMode);
-      const systemPrompt = [agent.systemPrompt, rules.block, skillsBlock, extraContext]
+      const engineeringTask = shouldInjectEngineeringBaseline({
+        agentId: agent.id,
+        agentName: agent.name,
+        agentDescription: agent.description,
+        toolNames: agent.toolNames,
+        userInput: input,
+      });
+      const engineeringBaseline = rules.enabled && engineeringTask ? buildEngineeringBaselineBlock() : '';
+      const systemPrompt = [agent.systemPrompt, rules.block, engineeringBaseline, skillsBlock, extraContext]
         .filter(Boolean)
         .join('\n\n');
       let assembled = this.assemble(conversationId, systemPrompt, model, memoryBlock.block, knowledgeBlock.block, tools);
@@ -526,7 +534,7 @@ export class AgentRuntime {
             if (action === 'ask') {
               for (const key of this.approvalRuleKeys(name, conversationId, conversation.workspaceId)) {
                 if (this.approvals.findRule(key)) {
-                  const oneOffHighRisk = policy.risk === 'high' && (name === 'run_command' || name === 'computer');
+                  const oneOffHighRisk = policy.risk === 'high' && (name === 'run_command' || name === 'computer' || name === 'ssh_exec');
                   if (!oneOffHighRisk) action = 'allow';
                   break;
                 }
@@ -766,6 +774,16 @@ export class AgentRuntime {
         emit({ type: 'done', runId: run.id, status: 'cancelled', output: streamedText, usage });
       } else {
         const message = errorMessage(error);
+        const providerError = error instanceof ProviderError ? error : null;
+        if (providerError) {
+          steps.push({
+            type: 'error',
+            category: providerError.category,
+            code: providerError.code,
+            httpStatus: providerError.status,
+            retryable: providerError.retryable,
+          });
+        }
         logger.error({ err: error, runId: run.id }, 'Agent run failed');
         this.runs.update(run.id, {
           status: 'failed',
@@ -774,7 +792,18 @@ export class AgentRuntime {
           usage: usage ?? null,
           completedAt: new Date().toISOString(),
         });
-        emit({ type: 'error', message });
+        emit({
+          type: 'error',
+          message,
+          ...(providerError
+            ? {
+                category: providerError.category,
+                code: providerError.code,
+                ...(providerError.status !== undefined ? { httpStatus: providerError.status } : {}),
+                retryable: providerError.retryable,
+              }
+            : {}),
+        });
         emit({ type: 'done', runId: run.id, status: 'failed', output: streamedText, usage });
       }
     } finally {

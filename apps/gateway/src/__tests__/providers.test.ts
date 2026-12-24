@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeModelServer, type Intent } from './helpers/fake-model-server.js';
-import { OpenAICompatibleProvider, normalizeBaseUrl } from '../providers/openai-compatible.js';
+import { OpenAICompatibleProvider, normalizeBaseUrl, providerErrorFromResponse } from '../providers/openai-compatible.js';
 import { ProviderError } from '../runtime/errors.js';
 
 function providerFor(fake: FakeModelServer): OpenAICompatibleProvider {
@@ -199,6 +199,82 @@ test('complete()：非流式调用返回内容与 usage', async () => {
     assert.equal(completion.content, '摘要正文');
     assert.deepEqual(completion.usage, { promptTokens: 9, completionTokens: 4 });
     assert.equal(fake.requests[0].body.stream, false);
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('边界：HTTP 错误按稳定类别归类，并保留 Retry-After', () => {
+  const auth = providerErrorFromResponse(401, JSON.stringify({ error: { message: 'bad key' } }));
+  assert.equal(auth.category, 'auth');
+  assert.equal(auth.retryable, false);
+  assert.equal(auth.status, 401);
+
+  const rate = providerErrorFromResponse(
+    429,
+    JSON.stringify({ error: { message: 'slow down' } }),
+    new Headers({ 'retry-after': '2' }),
+  );
+  assert.equal(rate.category, 'rate_limit');
+  assert.equal(rate.retryable, true);
+  assert.equal(rate.retryAfterMs, 2000);
+
+  const context = providerErrorFromResponse(400, JSON.stringify({ error: { message: 'maximum context length exceeded' } }));
+  assert.equal(context.category, 'context_length');
+  assert.equal(context.retryable, false);
+
+  const server = providerErrorFromResponse(503, 'overloaded');
+  assert.equal(server.category, 'server');
+  assert.equal(server.retryable, true);
+});
+
+test('边界：非法 SSE JSON 归类为 protocol，不崩溃', async () => {
+  const fake = new FakeModelServer(() => ({ kind: 'raw_sse', chunks: ['data: {not-json}\n\n'] }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    await assert.rejects(
+      async () => {
+        for await (const _event of provider.stream(baseRequest)) {
+          // consume
+        }
+      },
+      (error: unknown) => {
+        assert.ok(error instanceof ProviderError);
+        assert.equal(error.category, 'protocol');
+        assert.equal(error.code, 'invalid_sse_json');
+        assert.equal(error.retryable, false);
+        return true;
+      },
+    );
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('边界：流在未收到结束标记时中断，保留已输出文本后报错', async () => {
+  const fake = new FakeModelServer(() => ({
+    kind: 'raw_sse',
+    chunks: ['data: {"choices":[{"delta":{"content":"半截回答"}}]}\n\n'],
+  }));
+  await fake.start();
+  try {
+    const provider = providerFor(fake);
+    let text = '';
+    await assert.rejects(
+      async () => {
+        for await (const event of provider.stream(baseRequest)) {
+          if (event.type === 'text') text += event.text;
+        }
+      },
+      (error: unknown) => {
+        assert.ok(error instanceof ProviderError);
+        assert.equal(error.category, 'network');
+        assert.equal(error.code, 'stream_interrupted');
+        return true;
+      },
+    );
+    assert.equal(text, '半截回答');
   } finally {
     await fake.stop();
   }

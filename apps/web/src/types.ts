@@ -252,8 +252,10 @@ export type ToolInfo = {
 export type ComputerStatus = {
   supported: boolean;
   platform: string;
+  backend?: 'macos' | 'windows' | 'unsupported';
   osascriptAvailable: boolean;
   screencaptureAvailable: boolean;
+  powershellAvailable?: boolean;
   accessibilityTrusted: boolean | null;
   screen: {
     originX: number;
@@ -495,4 +497,61 @@ export type PluginBundle = {
   exportedAt: string;
   skills: Array<{ name: string; description: string; content: string }>;
   commands: Array<{ name: string; description: string; argumentHint: string; template: string }>;
+};
+
+export type DiagnosticsOverview = {
+  generatedAt: string;
+  runtime: {
+    version: string;
+    platform: string;
+    arch: string;
+    node: string;
+    dataDir: string;
+  };
+  capabilities: {
+    models: {
+      total: number;
+      enabled: number;
+      toolCapable: number;
+      visionCapable: number;
+      embeddingCapable: number;
+    };
+    tools: { total: number };
+    computer: ComputerStatus;
+    ssh: {
+      available: boolean;
+      binary: string;
+      version: string | null;
+      platform: string;
+      hostKeyPolicy: string;
+      hint: string;
+    };
+    rules: {
+      enabled: boolean;
+      files: number;
+      totalChars: number;
+      workspaceCount: number;
+    };
+    knowledge: {
+      bases: number;
+      documents: number;
+      chunks: number;
+      embeddedDocuments: number;
+      failedDocuments: number;
+    };
+    memory: { active: number; archived: number };
+  };
+  quality: {
+    windowDays: number;
+    totalRuns: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    running: number;
+    successRate: number | null;
+    p50DurationMs: number | null;
+    p95DurationMs: number | null;
+    avgToolSteps: number;
+    errorBreakdown: Array<{ category: string; label: string; count: number }>;
+  };
 };

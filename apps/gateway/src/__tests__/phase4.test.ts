@@ -693,13 +693,15 @@ test('规则：用户级 + 项目级 AGENTS.md 自动注入，可整体开关', 
   // 运行时注入到系统提示
   const conversationId = await newConversation({ workspaceId });
   const before = fake.requests.length;
-  await collectRun(conversationId, '检查规则是否生效');
+  await collectRun(conversationId, '检查代码规则是否生效');
   const systemWithRules = String(
     fake.requests[before].body.messages.find((m: any) => m.role === 'system')?.content ?? '',
   );
   assert.match(systemWithRules, /<rules>/);
   assert.match(systemWithRules, /用户规则：所有回答必须用中文/);
   assert.match(systemWithRules, /项目规则：结论必须给出文件依据/);
+  assert.match(systemWithRules, /<engineering_baseline>/);
+  assert.match(rules.body.template, /项目编码规范/);
 
   // 关闭规则开关 → 不再注入
   const off = await api('/api/rules/settings', { method: 'PUT', body: JSON.stringify({ enabled: false }) });
@@ -709,11 +711,12 @@ test('规则：用户级 + 项目级 AGENTS.md 自动注入，可整体开关', 
   assert.equal(rulesOff.body.items.length, 0);
 
   const beforeOff = fake.requests.length;
-  await collectRun(conversationId, '检查规则是否还生效');
+  await collectRun(conversationId, '检查代码规则是否还生效');
   const systemWithoutRules = String(
     fake.requests[beforeOff].body.messages.find((m: any) => m.role === 'system')?.content ?? '',
   );
   assert.ok(!systemWithoutRules.includes('<rules>'));
+  assert.ok(!systemWithoutRules.includes('<engineering_baseline>'));
 
   // 保存用户规则并重新开启
   const saved = await api('/api/rules/user', {
@@ -726,6 +729,18 @@ test('规则：用户级 + 项目级 AGENTS.md 自动注入，可整体开关', 
   const rulesOn = await api(`/api/rules?workspaceId=${workspaceId}`);
   assert.equal(rulesOn.body.enabled, true);
   assert.ok(rulesOn.body.items.some((item: any) => item.content.includes('用户规则 v2')));
+});
+
+test('运行体检：返回能力状态与最近运行质量摘要', async () => {
+  const result = await api('/api/diagnostics/overview?days=14');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.runtime.version.length > 0, true);
+  assert.equal(result.body.capabilities.tools.total >= 1, true);
+  assert.equal(typeof result.body.capabilities.ssh.available, 'boolean');
+  assert.equal(result.body.capabilities.computer.platform, process.platform);
+  assert.equal(result.body.quality.windowDays, 14);
+  assert.equal(result.body.quality.totalRuns >= 0, true);
+  assert.ok(Array.isArray(result.body.quality.errorBreakdown));
 });
 
 /* ------------------------------ 子 agent ------------------------------ */

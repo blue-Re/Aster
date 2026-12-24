@@ -528,6 +528,8 @@ test('模型不可用：错误被捕获并落库，不拖垮服务', async () =>
   const errorEvent = events.find((event) => event.type === 'error');
   assert.ok(errorEvent, '应收到 error 事件');
   assert.match(errorEvent.message, /无法连接模型服务/);
+  assert.equal(errorEvent.category, 'network');
+  assert.equal(errorEvent.retryable, true);
   const done = events[events.length - 1];
   assert.equal(done.type, 'done');
   assert.equal(done.status, 'failed');
@@ -536,6 +538,8 @@ test('模型不可用：错误被捕获并落库，不拖垮服务', async () =>
   const lastRun = detail.body.runs[detail.body.runs.length - 1];
   assert.equal(lastRun.status, 'failed');
   assert.match(lastRun.error, /无法连接模型服务/);
+  const errorStep = lastRun.steps.find((step: any) => step.type === 'error');
+  assert.equal(errorStep?.category, 'network');
 
   // 服务仍然健康
   const health = await api('/api/health');

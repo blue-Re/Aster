@@ -527,7 +527,14 @@ export type StreamEvent =
       output: string;
       usage?: UsageInfo;
     }
-  | { type: 'error'; message: string };
+  | {
+      type: 'error';
+      message: string;
+      category?: string;
+      code?: string | null;
+      httpStatus?: number;
+      retryable?: boolean;
+    };
 
 // ---------------------------------------------------------------------------
 // 通用

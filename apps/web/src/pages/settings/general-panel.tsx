@@ -239,9 +239,10 @@ export function GeneralPanel() {
       </section>
 
       <section className="panel-card">
-        <div className="panel-head">
-          <h2 className="panel-title">{t('general.diagnostics')}</h2>
-          <div className="row-actions">
+        <details className="advanced-panel settings-support-details">
+          <summary>诊断与支持（遇到问题时展开）</summary>
+          <p className="panel-sub panel-sub-block">{t('general.diagnosticsHint')}</p>
+          <div className="form-actions">
             <button className="btn btn-ghost btn-sm" onClick={() => void copyDiagnostics()}>
               <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? t('general.copied') : t('general.copyDiagnostics')}
             </button>
@@ -249,38 +250,37 @@ export function GeneralPanel() {
               {t('general.feedback')}
             </button>
           </div>
-        </div>
-        <p className="panel-sub panel-sub-block">{t('general.diagnosticsHint')}</p>
-        <div className="kv-list">
-          {diagnostics && diagnostics.startupMs !== null && (
+          <div className="kv-list">
+            {diagnostics && diagnostics.startupMs !== null && (
+              <div className="kv-row">
+                <span className="kv-key">{t('general.startupTime')}</span>
+                <span className="kv-value mono">
+                  {diagnostics.startupMs} {t('general.ms')}
+                </span>
+              </div>
+            )}
             <div className="kv-row">
-              <span className="kv-key">{t('general.startupTime')}</span>
-              <span className="kv-value mono">
-                {diagnostics.startupMs} {t('general.ms')}
+              <span className="kv-key">{t('general.telemetry')}</span>
+              <span className="kv-value">
+                {runtime?.diagnostics ? (
+                  <label className="checkbox-row">
+                    <input type="checkbox" checked={telemetry} onChange={(event) => void toggleTelemetry(event.target.checked)} />
+                    <span>{t('general.telemetry')}</span>
+                  </label>
+                ) : (
+                  <span className="muted-text">{t('general.telemetryUnavailable')}</span>
+                )}
               </span>
             </div>
-          )}
-          <div className="kv-row">
-            <span className="kv-key">{t('general.telemetry')}</span>
-            <span className="kv-value">
-              {runtime?.diagnostics ? (
-                <label className="checkbox-row">
-                  <input type="checkbox" checked={telemetry} onChange={(event) => void toggleTelemetry(event.target.checked)} />
-                  <span>{t('general.telemetry')}</span>
-                </label>
-              ) : (
-                <span className="muted-text">{t('general.telemetryUnavailable')}</span>
-              )}
-            </span>
           </div>
-        </div>
-        <div className="form-actions">
-          {runtime?.diagnostics && diagnostics && (
-            <button className="btn btn-ghost btn-sm" onClick={() => void runtime.openPath?.(diagnostics.logsDir)}>
-              {t('general.openLogs')}
-            </button>
-          )}
-        </div>
+          <div className="form-actions">
+            {runtime?.diagnostics && diagnostics && (
+              <button className="btn btn-ghost btn-sm" onClick={() => void runtime.openPath?.(diagnostics.logsDir)}>
+                {t('general.openLogs')}
+              </button>
+            )}
+          </div>
+        </details>
       </section>
     </div>
   );

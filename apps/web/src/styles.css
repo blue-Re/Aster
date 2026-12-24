@@ -5747,3 +5747,271 @@ html[data-theme='light'] .model-popover {
     gap: 5px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Product iteration v2: diagnostics / knowledge / lazy pages           */
+/* ------------------------------------------------------------------ */
+
+.page-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.advanced-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.advanced-panel summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 12.5px;
+  user-select: none;
+}
+
+.advanced-panel[open] summary {
+  margin-bottom: 8px;
+}
+
+.diagnostics-stat-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 12px;
+}
+
+.diagnostics-stat-grid .stat small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.diagnostic-capabilities {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.diagnostic-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--inset-2);
+}
+
+.diagnostic-item small {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.diagnostic-errors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+@media (max-width: 1080px) {
+  .diagnostics-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .diagnostic-capabilities {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .diagnostics-stat-grid,
+  .diagnostic-capabilities {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings IA v2.1: progressive disclosure                             */
+/* ------------------------------------------------------------------ */
+
+.settings-advanced-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--inset-2);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.settings-advanced-note strong {
+  flex: none;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.capability-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.capability-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--inset-2);
+}
+
+.capability-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.capability-status-head strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.capability-status-card p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.capability-status-card small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.tool-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tool-group-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tool-group-card.selected {
+  border-color: rgba(227, 168, 105, 0.4);
+  background: var(--accent-soft);
+}
+
+.tool-group-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 11px;
+  cursor: pointer;
+}
+
+.tool-group-toggle input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.tool-group-toggle .check-card-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tool-group-toggle .check-card-main strong {
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.tool-group-toggle .row-tag {
+  flex: none;
+  margin-left: auto;
+}
+
+.tool-group-details {
+  padding: 7px 10px 9px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.tool-group-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  user-select: none;
+}
+
+.tool-group-details summary:hover {
+  color: var(--text);
+}
+
+.tool-group-details .check-grid {
+  grid-template-columns: 1fr;
+  margin-top: 8px;
+}
+
+.model-advanced-panel,
+.developer-details,
+.settings-support-details {
+  margin-top: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--inset-2);
+}
+
+.developer-details,
+.settings-support-details {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.model-advanced-panel[open] summary,
+.developer-details[open] summary,
+.settings-support-details[open] summary {
+  margin-bottom: 10px;
+}
+
+.developer-details summary,
+.settings-support-details summary {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.advanced-form-grid {
+  gap: 10px 14px;
+}
+
+@media (max-width: 900px) {
+  .capability-status-grid,
+  .tool-group-grid {
+    grid-template-columns: 1fr;
+  }
+}

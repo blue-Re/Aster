@@ -7,7 +7,7 @@ import { useI18n } from '../../lib/i18n';
 import { PROVIDER_PRESETS } from '../../lib/providers';
 import { deleteModelSecret, listModelSecretIds, saveModelSecret } from '../../lib/secrets';
 import { useAppData } from '../../state/app';
-import type { Agent, ComputerStatus, DiscoveredModel, Model } from '../../types';
+import type { Agent, DiagnosticsOverview, DiscoveredModel, Model } from '../../types';
 import { AutomationPanel } from './automation-panel';
 import { ExtensionsPanel } from './extensions-panel';
 import { GeneralPanel } from './general-panel';
@@ -419,19 +419,6 @@ function ModelsPanel() {
                 required
               />
             </label>
-            <label className="field">
-              <span>协议</span>
-              <Select
-                value={form.providerType}
-                options={[
-                  { value: 'openai_compatible', label: 'OpenAI-compatible' },
-                  { value: 'mock', label: '离线诊断（mock）' },
-                ]}
-                onChange={(value) => update({ providerType: value as ModelForm['providerType'] })}
-                ariaLabel="协议"
-                variant="field"
-              />
-            </label>
             <label className="field span-2">
               <span>Base URL</span>
               <input
@@ -441,7 +428,7 @@ function ModelsPanel() {
               />
             </label>
             <label className="field span-2">
-              <span>API Key（可选，保存到系统钥匙串；留空则使用下面的环境变量）</span>
+              <span>API Key（可选，保存到系统钥匙串）</span>
               <input
                 type="password"
                 value={form.apiKey}
@@ -453,44 +440,7 @@ function ModelsPanel() {
                 }
                 autoComplete="off"
               />
-            </label>
-            <label className="field">
-              <span>或：API Key 环境变量名</span>
-              <input
-                value={form.apiKeyEnv}
-                onChange={(event) => update({ apiKeyEnv: event.target.value })}
-                placeholder="例如 DEEPSEEK_API_KEY"
-              />
-            </label>
-            <label className="field">
-              <span>上下文窗口（tokens）</span>
-              <input
-                type="number"
-                min={1024}
-                value={form.contextWindow}
-                onChange={(event) => update({ contextWindow: event.target.value })}
-                required
-              />
-            </label>
-            <label className="field">
-              <span>最大输出（tokens）</span>
-              <input
-                type="number"
-                min={128}
-                value={form.maxOutputTokens}
-                onChange={(event) => update({ maxOutputTokens: event.target.value })}
-              />
-            </label>
-            <label className="field">
-              <span>温度</span>
-              <input
-                type="number"
-                step="0.05"
-                min={0}
-                max={2}
-                value={form.temperature}
-                onChange={(event) => update({ temperature: event.target.value })}
-              />
+              <small className="field-hint">没有在这里保存时，也可以展开高级设置，改用环境变量。</small>
             </label>
             <div className="field span-2">
               <span>模型能力</span>
@@ -525,19 +475,78 @@ function ModelsPanel() {
                   );
                 })}
               </div>
+              <small className="field-hint">
+                不确定时保持默认。模型是否支持工具、视觉或推理，决定助手能获得哪些上下文能力。
+              </small>
             </div>
-            <label className="field span-2">
-              <span>描述（可选）</span>
-              <input
-                value={form.description}
-                onChange={(event) => update({ description: event.target.value })}
-                placeholder="这个模型用来做什么"
-              />
-            </label>
-            <div className="field-hint span-2">
-              密钥优先读取系统钥匙串里保存的 API Key；没有保存时再读环境变量。数据库里只保存环境变量名，不保存明文 Key。
-              开启「推理」后，对话输入栏可选推理强度并透传 <code>reasoning_effort</code>；关闭「工具调用」时，这个模型不会收到工具定义。
-            </div>
+
+            <details className="advanced-panel span-2 model-advanced-panel">
+              <summary>高级设置（协议、上下文窗口与生成参数）</summary>
+              <div className="form-grid advanced-form-grid">
+                <label className="field">
+                  <span>协议</span>
+                  <Select
+                    value={form.providerType}
+                    options={[
+                      { value: 'openai_compatible', label: 'OpenAI-compatible' },
+                      { value: 'mock', label: '离线诊断（仅排障）' },
+                    ]}
+                    onChange={(value) => update({ providerType: value as ModelForm['providerType'] })}
+                    ariaLabel="协议"
+                    variant="field"
+                  />
+                </label>
+                <label className="field">
+                  <span>API Key 环境变量名（可选）</span>
+                  <input
+                    value={form.apiKeyEnv}
+                    onChange={(event) => update({ apiKeyEnv: event.target.value })}
+                    placeholder="例如 DEEPSEEK_API_KEY"
+                  />
+                </label>
+                <label className="field">
+                  <span>上下文窗口（tokens）</span>
+                  <input
+                    type="number"
+                    min={1024}
+                    value={form.contextWindow}
+                    onChange={(event) => update({ contextWindow: event.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>最大输出（tokens）</span>
+                  <input
+                    type="number"
+                    min={128}
+                    value={form.maxOutputTokens}
+                    onChange={(event) => update({ maxOutputTokens: event.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>温度</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={2}
+                    value={form.temperature}
+                    onChange={(event) => update({ temperature: event.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>描述（可选）</span>
+                  <input
+                    value={form.description}
+                    onChange={(event) => update({ description: event.target.value })}
+                    placeholder="这个模型用来做什么"
+                  />
+                </label>
+                <div className="field-hint span-2">
+                  密钥优先读取系统钥匙串里保存的 API Key；没有保存时再读环境变量。数据库只保存环境变量名，不保存明文 Key。
+                  开启「推理」后，对话输入栏可选择推理强度；关闭「工具调用」时，模型不会收到工具定义。
+                </div>
+              </div>
+            </details>
 
             {remoteMessage && <div className="field-hint span-2">{remoteMessage}</div>}
             {remoteModels.length > 0 && (
@@ -682,6 +691,76 @@ const CODING_AGENT_TOOLS = [
   'run_subagent',
 ];
 
+
+type CapabilityGroup = {
+  id: string;
+  label: string;
+  description: string;
+  tools: string[];
+};
+
+const CAPABILITY_GROUPS: CapabilityGroup[] = [
+  {
+    id: 'basic',
+    label: '基础信息',
+    description: '计算与读取当前时间',
+    tools: ['calculator', 'current_time'],
+  },
+  {
+    id: 'workspace',
+    label: '工作区与编码',
+    description: '读取和修改项目文件、运行命令、查看 Git 改动并支持回滚',
+    tools: [
+      'inspect_project',
+      'list_dir',
+      'glob',
+      'grep',
+      'read_file',
+      'write_file',
+      'edit_file',
+      'apply_patch',
+      'read_image',
+      'run_command',
+      'git_status',
+      'git_diff',
+    ],
+  },
+  {
+    id: 'web',
+    label: '联网检索',
+    description: '搜索公开网页并读取页面内容',
+    tools: ['web_search', 'web_fetch'],
+  },
+  {
+    id: 'computer',
+    label: '电脑操控',
+    description: '查看屏幕并控制鼠标、键盘和应用',
+    tools: ['computer'],
+  },
+  {
+    id: 'remote',
+    label: '远程服务器',
+    description: '通过系统 SSH 在服务器上执行命令',
+    tools: ['ssh_exec'],
+  },
+  {
+    id: 'collaboration',
+    label: '任务与扩展',
+    description: '向用户提问、维护待办、加载技能和委派只读子任务',
+    tools: ['ask_user_question', 'todo_write', 'load_skill', 'run_subagent'],
+  },
+];
+
+const KNOWN_CAPABILITY_TOOLS = new Set(CAPABILITY_GROUPS.flatMap((group) => group.tools));
+
+function summarizeCapabilities(toolNames: string[]): string {
+  const labels = CAPABILITY_GROUPS.filter((group) =>
+    group.tools.some((name) => toolNames.includes(name)),
+  ).map((group) => group.label);
+  if (toolNames.some((name) => !KNOWN_CAPABILITY_TOOLS.has(name))) labels.push('其他能力');
+  return labels.length > 0 ? labels.join('、') : '未启用工具';
+}
+
 function emptyAgentForm(modelId: string): AgentForm {
   return {
     name: '',
@@ -800,6 +879,18 @@ function AgentsPanel() {
     }));
   };
 
+  const toggleCapabilityGroup = (names: string[]) => {
+    setForm((current) => {
+      const allSelected = names.length > 0 && names.every((name) => current.toolNames.includes(name));
+      return {
+        ...current,
+        toolNames: allSelected
+          ? current.toolNames.filter((name) => !names.includes(name))
+          : [...new Set([...current.toolNames, ...names])],
+      };
+    });
+  };
+
   const toggleKnowledgeBase = (id: string) => {
     setForm((current) => ({
       ...current,
@@ -815,6 +906,24 @@ function AgentsPanel() {
         <div className="empty-state">正在加载助手…</div>
       </section>
     );
+  }
+
+  const toolNameSet = new Set(tools.map((tool) => tool.name));
+  const resolvedCapabilityGroups: Array<CapabilityGroup & { availableTools: string[] }> = CAPABILITY_GROUPS.map(
+    (group) => ({
+      ...group,
+      availableTools: group.tools.filter((name) => toolNameSet.has(name)),
+    }),
+  ).filter((group) => group.availableTools.length > 0);
+  const otherTools = tools.filter((tool) => !KNOWN_CAPABILITY_TOOLS.has(tool.name));
+  if (otherTools.length > 0) {
+    resolvedCapabilityGroups.push({
+      id: 'other',
+      label: '其他能力',
+      description: '其他可用工具',
+      tools: otherTools.map((tool) => tool.name),
+      availableTools: otherTools.map((tool) => tool.name),
+    });
   }
 
   return (
@@ -845,7 +954,7 @@ function AgentsPanel() {
           </div>
         </div>
         <p className="panel-sub panel-sub-block">
-          每个助手是一套「模型 + 系统提示词 + 工具 + 记忆范围」的运行配置。
+          助手决定使用哪个模型、具备哪些能力、可以访问哪些知识库。提示词和执行步数可在高级设置中调整。
         </p>
         {agents.length === 0 ? (
           <div className="empty-state">还没有助手。先创建一个。</div>
@@ -861,8 +970,10 @@ function AgentsPanel() {
                       {agent.description ? <span className="row-desc"> · {agent.description}</span> : null}
                     </div>
                     <div className="row-sub">
-                      {model?.name ?? '未关联模型'} · 最多 {agent.maxSteps} 步 · 记忆范围 {agent.memoryScope} ·
-                      工具 {agent.toolNames.length ? agent.toolNames.join('、') : '无'}
+                      {model?.name ?? '未关联模型'} · {summarizeCapabilities(agent.toolNames)}
+                      {agent.knowledgeBaseIds && agent.knowledgeBaseIds.length > 0
+                        ? ` · ${agent.knowledgeBaseIds.length} 个知识库`
+                        : ' · 可访问全部知识库'}
                     </div>
                   </div>
                   <div className="row-actions">
@@ -923,51 +1034,60 @@ function AgentsPanel() {
                 placeholder="这个助手负责什么"
               />
             </label>
-            <label className="field span-2">
-              <span>系统提示词</span>
-              <textarea
-                value={form.systemPrompt}
-                onChange={(event) => setForm({ ...form, systemPrompt: event.target.value })}
-                rows={5}
-              />
-            </label>
-            <label className="field">
-              <span>最多执行步数</span>
-              <input
-                type="number"
-                min={1}
-                max={50}
-                value={form.maxSteps}
-                onChange={(event) => setForm({ ...form, maxSteps: event.target.value })}
-              />
-            </label>
-            <label className="field">
-              <span>记忆范围</span>
-              <input
-                value={form.memoryScope}
-                onChange={(event) => setForm({ ...form, memoryScope: event.target.value })}
-                placeholder="default"
-              />
-            </label>
+
             <div className="span-2">
-              <div className="field-label">启用工具</div>
-              <div className="check-grid">
-                {tools.map((tool) => {
-                  const checked = form.toolNames.includes(tool.name);
+              <div className="field-label">能力与工具</div>
+              <p className="panel-note">
+                按任务选择能力组即可，不需要了解每个函数名。灰色或未勾选的能力不会被这个助手调用。
+              </p>
+              <div className="tool-group-grid">
+                {resolvedCapabilityGroups.map((group) => {
+                  const selectedCount = group.availableTools.filter((name) => form.toolNames.includes(name)).length;
+                  const allSelected = selectedCount === group.availableTools.length;
                   return (
-                    <label key={tool.name} className={`check-card ${checked ? 'selected' : ''}`} title={tool.description}>
-                      <input type="checkbox" checked={checked} onChange={() => toggleTool(tool.name)} />
-                      <span className="check-card-main">
-                        <strong>{tool.name}</strong>
-                        <span>{tool.description}</span>
-                      </span>
-                    </label>
+                    <div className={`tool-group-card ${selectedCount > 0 ? 'selected' : ''}`} key={group.id}>
+                      <label className="tool-group-toggle">
+                        <input
+                          type="checkbox"
+                          checked={allSelected}
+                          onChange={() => toggleCapabilityGroup(group.availableTools)}
+                          aria-label={`启用${group.label}`}
+                        />
+                        <span className="check-card-main">
+                          <strong>{group.label}</strong>
+                          <span>{group.description}</span>
+                        </span>
+                        <span className="row-tag">
+                          {selectedCount}/{group.availableTools.length}
+                        </span>
+                      </label>
+                      <details className="tool-group-details">
+                        <summary>查看单个工具</summary>
+                        <div className="check-grid">
+                          {group.availableTools.map((name) => {
+                            const tool = tools.find((item) => item.name === name);
+                            const checked = form.toolNames.includes(name);
+                            return (
+                              <label key={name} className={`check-card ${checked ? 'selected' : ''}`} title={tool?.description}>
+                                <input type="checkbox" checked={checked} onChange={() => toggleTool(name)} />
+                                <span className="check-card-main">
+                                  <strong>{name}</strong>
+                                  <span>{tool?.description ?? '内置工具'}</span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </details>
+                    </div>
                   );
                 })}
               </div>
             </div>
+
             <div className="span-2">
-              <div className="field-label">挂载知识库（不选 = 全部；只影响知识召回范围）</div>
+              <div className="field-label">可访问的知识库</div>
+              <p className="panel-note">不选择表示可以使用全部知识库；选择后只召回这些知识库中的资料。</p>
               <div className="check-grid">
                 {knowledgeBases.length === 0 && <span className="field-hint">还没有知识库</span>}
                 {knowledgeBases.map((base) => {
@@ -983,6 +1103,40 @@ function AgentsPanel() {
                 })}
               </div>
             </div>
+
+            <details className="advanced-panel span-2">
+              <summary>高级设置（系统提示词、执行步数与记忆范围）</summary>
+              <div className="form-grid advanced-form-grid">
+                <label className="field span-2">
+                  <span>系统提示词</span>
+                  <textarea
+                    value={form.systemPrompt}
+                    onChange={(event) => setForm({ ...form, systemPrompt: event.target.value })}
+                    rows={5}
+                  />
+                </label>
+                <label className="field">
+                  <span>最多执行步数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={form.maxSteps}
+                    onChange={(event) => setForm({ ...form, maxSteps: event.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>记忆范围标识</span>
+                  <input
+                    value={form.memoryScope}
+                    onChange={(event) => setForm({ ...form, memoryScope: event.target.value })}
+                    placeholder="default"
+                  />
+                  <small className="field-hint">用于隔离或共享长期记忆，一般保持 default。</small>
+                </label>
+              </div>
+            </details>
+
             <div className="form-actions span-2">
               <button type="button" className="btn btn-ghost" onClick={() => setFormOpen(false)}>
                 取消
@@ -1002,133 +1156,147 @@ function AgentsPanel() {
 /* 工具                                                                */
 /* ------------------------------------------------------------------ */
 
-function ToolsPanel() {
+function CapabilitiesPanel() {
   const { tools, ready } = useAppData();
-  const [computerStatus, setComputerStatus] = useState<ComputerStatus | null>(null);
-  const [computerStatusError, setComputerStatusError] = useState('');
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsOverview | null>(null);
+  const [statusError, setStatusError] = useState('');
 
   useEffect(() => {
     api
-      .computerStatus()
+      .diagnosticsOverview()
       .then((status) => {
-        setComputerStatus(status);
-        setComputerStatusError('');
+        setDiagnostics(status);
+        setStatusError('');
       })
       .catch((reason: any) => {
-        setComputerStatus(null);
-        setComputerStatusError(reason?.message ?? '无法读取 Computer Use 状态');
+        setDiagnostics(null);
+        setStatusError(reason?.message ?? '无法读取能力状态');
       });
   }, []);
+
+  const computerStatus = diagnostics?.capabilities.computer ?? null;
+  const sshStatus = diagnostics?.capabilities.ssh ?? null;
 
   if (!ready) {
     return (
       <section className="panel-card">
-        <div className="empty-state">正在加载工具…</div>
+        <div className="empty-state">正在加载能力状态…</div>
       </section>
     );
   }
 
+  const computerReady =
+    Boolean(computerStatus?.supported) &&
+    computerStatus?.accessibilityTrusted !== false &&
+    computerStatus?.powershellAvailable !== false;
   const computerStateLabel = !computerStatus
-    ? computerStatusError
+    ? statusError
       ? '状态读取失败'
       : '检测中…'
     : !computerStatus.supported
-      ? '当前平台暂不支持'
-      : computerStatus.accessibilityTrusted === true
-        ? '辅助功能已授权'
-        : computerStatus.accessibilityTrusted === false
-          ? '需要辅助功能权限'
-          : '权限状态未知';
+      ? '当前平台不支持'
+      : computerStatus.backend === 'windows'
+        ? computerStatus.powershellAvailable === false
+          ? 'PowerShell 不可用'
+          : '已就绪 · 待真机复验'
+        : computerStatus.accessibilityTrusted === true
+          ? '已就绪'
+          : computerStatus.accessibilityTrusted === false
+            ? '需要系统权限'
+            : '权限状态未知';
 
   return (
     <div className="stack">
       <section className="panel-card">
         <div className="panel-head">
-          <h2 className="panel-title">可用工具</h2>
-          <span className="panel-sub">{tools.length} 个 · 在「助手」里按需启用</span>
-        </div>
-        {tools.length === 0 ? (
-          <div className="empty-state">还没有可用工具。</div>
-        ) : (
-          <div className="row-list">
-            {tools.map((tool) => (
-              <div className="row-card" key={tool.name}>
-                <div className="row-main">
-                  <div className="row-title">
-                    <span className="mono">{tool.name}</span>
-                    {tool.kind && <span className="row-tag">{tool.kind}</span>}
-                    {tool.requiresWorkspace && <span className="row-tag">需要工作区</span>}
-                  </div>
-                  <div className="row-sub">{tool.description}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="panel-card">
-        <div className="panel-head">
-          <h2 className="panel-title">编码闭环</h2>
-          <span className="panel-sub">先检查 → 再修改 → 跑验证 → 看 diff</span>
+          <h2 className="panel-title">能力与权限</h2>
+          <span className="panel-sub">只展示用户需要知道的准备条件与限制</span>
         </div>
         <p className="panel-note">
-          内置的「编码工程师」助手（也可在助手页点击「编码助手预设」快速新建）会使用{' '}
-          <span className="mono">inspect_project</span> 识别项目栈与脚本，再配合{' '}
-          <span className="mono">glob / grep / read_file / apply_patch / run_command</span> 完成修改和验证，最后用{' '}
-          <span className="mono">git_status / git_diff</span> 审阅改动。
+          工具函数名属于实现细节，不需要在这里逐项管理。助手能做什么由「助手 → 能力与工具」决定，高风险动作统一受当前权限模式控制。
         </p>
-        <p className="panel-note">
-          文件读写和终端命令需要在对话顶部选择工作区；只读模式可以查看项目和 Git 信息，每步询问模式会在写入 / 执行前确认，所有文件改动都可从对话里的变更条一键回滚。
-        </p>
-      </section>
-
-      <section className="panel-card">
-        <div className="panel-head">
-          <h2 className="panel-title">Computer Use</h2>
-          <span className="row-tag">{computerStateLabel}</span>
-        </div>
-        <p className="panel-note">
-          在助手中启用 <span className="mono">computer</span> 后，模型可以先查看当前状态或截图，再通过对话执行打开应用 / 网址、点击、拖拽、滚动、输入文本和按键。需要视觉模型才能理解截图；当前支持 macOS。
-        </p>
-        {computerStatus && (
-          <div className="kv-list">
-            <div className="kv-row">
-              <span className="kv-key">平台</span>
-              <span className="kv-value">{computerStatus.platform === 'darwin' ? 'macOS' : computerStatus.platform}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">主屏幕</span>
-              <span className="kv-value">
-                {computerStatus.screen
-                  ? `${computerStatus.screen.width}×${computerStatus.screen.height}（${computerStatus.screen.scale}x）`
-                  : '—'}
+        <div className="capability-status-grid">
+          <article className="capability-status-card">
+            <div className="capability-status-head">
+              <strong>工作区与编码</strong>
+              <span className={`status-pill ${tools.length > 0 ? 'connected' : 'error'}`}>
+                {tools.length > 0 ? '可用' : '不可用'}
               </span>
             </div>
-            <div className="kv-row">
-              <span className="kv-key">当前应用</span>
-              <span className="kv-value">{computerStatus.activeApp || '—'}</span>
+            <p>读取项目、修改文件、运行测试、查看 Git 改动，并支持从对话回滚文件变更。</p>
+            <small>需要先在对话顶部选择工作区；写入和执行命令会按当前权限模式请求确认。</small>
+          </article>
+
+          <article className="capability-status-card">
+            <div className="capability-status-head">
+              <strong>远程服务器</strong>
+              <span
+                className={`status-pill ${
+                  !sshStatus ? 'unknown' : sshStatus.available ? 'connected' : 'error'
+                }`}
+              >
+                {!sshStatus ? '检测中…' : sshStatus.available ? '已就绪' : '未检测到'}
+              </span>
             </div>
-            <div className="kv-row">
-              <span className="kv-key">权限提示</span>
-              <span className="kv-value">{computerStatus.hint}</span>
+            <p>通过系统 SSH 在远程服务器执行命令，复用 ~/.ssh/config、密钥文件和 ssh-agent。</p>
+            <small>
+              {sshStatus?.hint ?? '正在检测系统 OpenSSH；不会在对话中索取或保存密码。'}
+            </small>
+          </article>
+
+          <article className="capability-status-card">
+            <div className="capability-status-head">
+              <strong>电脑操控</strong>
+              <span className={`status-pill ${computerReady ? 'connected' : 'unknown'}`}>
+                {computerStateLabel}
+              </span>
             </div>
-          </div>
-        )}
-        {computerStatusError && <div className="field-hint danger-text">{computerStatusError}</div>}
-        <p className="panel-note">
-          只读模式禁止全部 Computer Use；每步询问模式对每次电脑操作单独确认，不提供永久放行；自动模式才直接执行。首次使用请按 macOS 提示授予「辅助功能」和「屏幕录制」权限。
-        </p>
+            <p>查看屏幕、打开应用、点击、拖拽、滚动、输入文本和按键。</p>
+            <small>
+              {computerStatus?.hint ?? '正在检测当前系统的桌面控制能力。'}
+              {computerStatus?.screen
+                ? ` 主屏幕 ${computerStatus.screen.width}×${computerStatus.screen.height}。`
+                : ''}
+            </small>
+          </article>
+
+          <article className="capability-status-card">
+            <div className="capability-status-head">
+              <strong>扩展与协作</strong>
+              <span className="status-pill unknown">按需启用</span>
+            </div>
+            <p>联网检索、技能、子任务和 MCP 服务由助手能力组或扩展设置单独控制。</p>
+            <small>未启用的能力不会出现在模型上下文中；需要接入外部服务时可到「扩展与规则」配置。</small>
+          </article>
+        </div>
+        {statusError && <div className="field-hint danger-text">{statusError}</div>}
       </section>
 
       <section className="panel-card">
-        <div className="panel-head">
-          <h2 className="panel-title">扩展与子 agent</h2>
-        </div>
-        <p className="panel-note">
-          四期已接入 <span className="mono">load_skill</span>（按需加载技能）与{' '}
-          <span className="mono">run_subagent</span>（并行子 agent）；MCP 服务端的工具在「扩展 → MCP 服务」中配置，启用后自动加入工具列表。
-        </p>
+        <details className="advanced-panel developer-details">
+          <summary>开发者详情：内置工具清单（{tools.length}）</summary>
+          <p className="panel-note">
+            这里是实现层调试信息。普通使用只需要管理助手的能力组；遇到权限、兼容或排障问题时可展开核对。
+          </p>
+          {tools.length === 0 ? (
+            <div className="empty-state compact">还没有可用工具。</div>
+          ) : (
+            <div className="row-list">
+              {tools.map((tool) => (
+                <div className="row-card" key={tool.name}>
+                  <div className="row-main">
+                    <div className="row-title">
+                      <span className="mono">{tool.name}</span>
+                      {tool.kind && <span className="row-tag">{tool.kind}</span>}
+                      {tool.requiresWorkspace && <span className="row-tag">需要工作区</span>}
+                    </div>
+                    <div className="row-sub">{tool.description}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </details>
       </section>
     </div>
   );
@@ -1249,32 +1417,54 @@ function DataPanel() {
       <section className="panel-card">
         <div className="panel-head">
           <h2 className="panel-title">本地数据</h2>
-          <span className="panel-sub">v{health.version} · SQLite（WAL）</span>
+          <span className="panel-sub">默认仅保存在这台电脑</span>
         </div>
-        <div className="kv-list">
-          <div className="kv-row">
-            <span className="kv-key">数据文件</span>
-            <span className="kv-value mono">{health.storage.file}</span>
+        <p className="panel-note">
+          对话、记忆、知识库、助手与模型配置都保存在本机。更换设备或迁移前建议先创建一个备份。
+        </p>
+        <details className="advanced-panel">
+          <summary>运行详情（开发者）</summary>
+          <div className="kv-list">
+            <div className="kv-row">
+              <span className="kv-key">版本 / 存储</span>
+              <span className="kv-value mono">v{health.version} · SQLite（WAL）</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">数据文件</span>
+              <span className="kv-value mono">{health.storage.file}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">本机 Ollama</span>
+              <span className="kv-value">
+                {health.ollama.reachable ? '在线' : '未检测到'} · {health.ollama.baseUrl}
+              </span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">设置文件</span>
+              <span className="kv-value mono">{settingsFile || '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">日志文件</span>
+              <span className="kv-value mono">{health.logFile ?? '开发模式：输出到终端'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">Gateway</span>
+              <span className="kv-value mono">{gatewayUrl}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">运行时长</span>
+              <span className="kv-value">{Math.floor(health.uptimeSeconds / 60)} 分钟</span>
+            </div>
           </div>
-          <div className="kv-row">
-            <span className="kv-key">本机 Ollama</span>
-            <span className="kv-value">
-              {health.ollama.reachable ? '在线' : '未检测到'} · {health.ollama.baseUrl}
-            </span>
+          <div className="stat-grid stat-grid-inline">
+            <div className="stat"><span>助手</span><strong>{health.counts.agents}</strong></div>
+            <div className="stat"><span>模型</span><strong>{health.counts.models}</strong></div>
+            <div className="stat"><span>对话</span><strong>{health.counts.conversations}</strong></div>
+            <div className="stat"><span>运行记录</span><strong>{health.counts.runs}</strong></div>
+            <div className="stat"><span>记忆</span><strong>{health.counts.memories}</strong></div>
+            <div className="stat"><span>知识库</span><strong>{health.counts.knowledgeBases}</strong></div>
           </div>
-          <div className="kv-row">
-            <span className="kv-key">运行时长</span>
-            <span className="kv-value">{Math.floor(health.uptimeSeconds / 60)} 分钟</span>
-          </div>
-        </div>
-        <div className="stat-grid stat-grid-inline">
-          <div className="stat"><span>助手</span><strong>{health.counts.agents}</strong></div>
-          <div className="stat"><span>模型</span><strong>{health.counts.models}</strong></div>
-          <div className="stat"><span>对话</span><strong>{health.counts.conversations}</strong></div>
-          <div className="stat"><span>运行记录</span><strong>{health.counts.runs}</strong></div>
-          <div className="stat"><span>记忆</span><strong>{health.counts.memories}</strong></div>
-          <div className="stat"><span>知识库</span><strong>{health.counts.knowledgeBases}</strong></div>
-        </div>
+        </details>
       </section>
 
       <section className="panel-card">
@@ -1285,7 +1475,7 @@ function DataPanel() {
           </button>
         </div>
         <p className="panel-sub panel-sub-block">
-          使用 SQLite VACUUM INTO 生成一致性快照，保存在数据目录的 backups/ 下。
+          生成一份可恢复的本地快照，保存在数据目录的 backups/ 下。建议在重置或迁移前先备份。
         </p>
         {backupMessage && <div className="test-result ok">{backupMessage}</div>}
         {backups.length === 0 ? (
@@ -1318,7 +1508,7 @@ function DataPanel() {
           </button>
         </div>
         <p className="panel-note">
-          修改后需要重启应用才生效；旧目录里的数据不会自动迁移，请先做一次备份。设置保存在 {settingsFile || 'settings.json'}。
+          修改后需要重启应用才生效；旧目录里的数据不会自动迁移，请先做一次备份。
         </p>
         {dirMessage && <div className="test-result ok">{dirMessage}</div>}
       </section>
@@ -1337,54 +1527,88 @@ function DataPanel() {
         </div>
       </section>
 
-      <section className="panel-card">
-        <details className="diag">
-          <summary>诊断信息</summary>
-          <div className="kv-list">
-            <div className="kv-row">
-              <span className="kv-key">版本</span>
-              <span className="kv-value mono">v{health.version}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">Gateway</span>
-              <span className="kv-value mono">{gatewayUrl}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">数据文件</span>
-              <span className="kv-value mono">{health.storage.file}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">日志文件</span>
-              <span className="kv-value mono">{health.logFile ?? '开发模式：输出到终端'}</span>
-            </div>
-            <div className="kv-row">
-              <span className="kv-key">设置文件</span>
-              <span className="kv-value mono">{settingsFile || '—'}</span>
-            </div>
-          </div>
-        </details>
-      </section>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
 
+type AdvancedSection = 'capabilities' | 'extensions' | 'data';
+
 const TABS = [
   { id: 'models', labelKey: 'settings.tab.models' },
   { id: 'agents', labelKey: 'settings.tab.agents' },
-  { id: 'tools', labelKey: 'settings.tab.tools' },
-  { id: 'extensions', labelKey: 'settings.tab.extensions' },
   { id: 'automation', labelKey: 'settings.tab.automation' },
   { id: 'general', labelKey: 'settings.tab.general' },
-  { id: 'data', labelKey: 'settings.tab.data' },
+  { id: 'advanced', labelKey: 'settings.tab.advanced' },
 ] as const;
+
+const ADVANCED_SECTIONS: Array<{ id: AdvancedSection; label: string; description: string }> = [
+  { id: 'capabilities', label: '能力状态', description: '查看平台能力、权限条件与限制' },
+  { id: 'extensions', label: '扩展与规则', description: 'MCP、技能、命令、规则与插件' },
+  { id: 'data', label: '数据与备份', description: '本地数据、备份与重置' },
+];
+
+const LEGACY_ADVANCED_TABS: Record<string, AdvancedSection> = {
+  tools: 'capabilities',
+  extensions: 'extensions',
+  data: 'data',
+};
+
+function AdvancedPanel({
+  section,
+  onSectionChange,
+}: {
+  section: AdvancedSection;
+  onSectionChange: (section: AdvancedSection) => void;
+}) {
+  return (
+    <div className="stack">
+      <div className="settings-advanced-note">
+        <strong>高级设置</strong>
+        <span>普通使用不需要改这里。仅在接入自定义服务、配置扩展、备份数据或排障时使用。</span>
+      </div>
+      <div className="sub-tabs" role="tablist" aria-label="高级设置分区">
+        {ADVANCED_SECTIONS.map((item) => (
+          <button
+            key={item.id}
+            className={`sub-tab ${section === item.id ? 'active' : ''}`}
+            role="tab"
+            aria-selected={section === item.id}
+            title={item.description}
+            onClick={() => onSectionChange(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {section === 'capabilities' && <CapabilitiesPanel />}
+      {section === 'extensions' && <ExtensionsPanel />}
+      {section === 'data' && <DataPanel />}
+    </div>
+  );
+}
 
 export function SettingsPage() {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const raw = params.get('tab') ?? 'models';
-  const tab = TABS.some((item) => item.id === raw) ? raw : 'models';
+  const legacySection = LEGACY_ADVANCED_TABS[raw] ?? null;
+  const tab = legacySection ? 'advanced' : TABS.some((item) => item.id === raw) ? raw : 'models';
+  const requestedSection = params.get('section');
+  const section: AdvancedSection =
+    legacySection ??
+    (requestedSection === 'extensions' || requestedSection === 'data' || requestedSection === 'capabilities'
+      ? requestedSection
+      : 'capabilities');
+
+  const selectTab = (id: (typeof TABS)[number]['id']) => {
+    if (id === 'advanced') {
+      setParams({ tab: 'advanced', section: 'capabilities' }, { replace: true });
+      return;
+    }
+    setParams({ tab: id }, { replace: true });
+  };
 
   return (
     <div className="page">
@@ -1402,7 +1626,7 @@ export function SettingsPage() {
               className={`tab ${tab === item.id ? 'active' : ''}`}
               role="tab"
               aria-selected={tab === item.id}
-              onClick={() => setParams({ tab: item.id }, { replace: true })}
+              onClick={() => selectTab(item.id)}
             >
               {t(item.labelKey)}
             </button>
@@ -1410,11 +1634,14 @@ export function SettingsPage() {
         </div>
         {tab === 'models' && <ModelsPanel />}
         {tab === 'agents' && <AgentsPanel />}
-        {tab === 'tools' && <ToolsPanel />}
-        {tab === 'extensions' && <ExtensionsPanel />}
         {tab === 'automation' && <AutomationPanel />}
         {tab === 'general' && <GeneralPanel />}
-        {tab === 'data' && <DataPanel />}
+        {tab === 'advanced' && (
+          <AdvancedPanel
+            section={section}
+            onSectionChange={(next) => setParams({ tab: 'advanced', section: next }, { replace: true })}
+          />
+        )}
       </div>
     </div>
   );

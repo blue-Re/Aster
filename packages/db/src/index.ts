@@ -420,6 +420,21 @@ const MIGRATIONS: Migration[] = [
       WHERE EXISTS (SELECT 1 FROM models WHERE enabled = 1);
     `,
   },
+  {
+    version: 12,
+    name: 'remote-ssh-tool',
+    sql: `
+      UPDATE agents
+      SET tool_names = (
+        SELECT json_group_array(value) FROM (
+          SELECT value FROM json_each(agents.tool_names)
+          UNION SELECT 'ssh_exec'
+        )
+      )
+      WHERE id IN ('agent_glass_assistant', 'agent_code_engineer')
+        AND json_valid(tool_names);
+    `,
+  },
 ];
 
 function nowIso(): string {
@@ -514,6 +529,7 @@ function seed(db: HarnessDb): void {
         'apply_patch',
         'read_image',
         'run_command',
+        'ssh_exec',
         'inspect_project',
         'git_status',
         'git_diff',
@@ -560,6 +576,7 @@ function seed(db: HarnessDb): void {
         'apply_patch',
         'read_image',
         'run_command',
+        'ssh_exec',
         'git_status',
         'git_diff',
         'web_search',

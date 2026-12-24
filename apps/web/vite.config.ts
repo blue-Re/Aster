@@ -9,4 +9,16 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) return 'vendor-react';
+          if (id.includes('/react-router') || id.includes('/@remix-run/')) return 'vendor-router';
+          return undefined;
+        },
+      },
+    },
+  },
 });

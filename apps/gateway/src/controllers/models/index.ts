@@ -9,7 +9,7 @@ import { config } from '../../config/index.js';
 import { getDb } from '../../db.js';
 import { ModelRepository } from '../../repositories/models.js';
 import { errorMessage } from '../../runtime/errors.js';
-import { normalizeBaseUrl } from '../../providers/openai-compatible.js';
+import { normalizeBaseUrl, providerErrorFromResponse } from '../../providers/openai-compatible.js';
 import {
   deleteModelSecret,
   getModelSecret,
@@ -94,6 +94,18 @@ function describeHttpFailure(status: number, detail: string): string {
   return snippet ? `连接失败（HTTP ${status}）：${snippet.slice(0, 160)}` : `连接失败（HTTP ${status}）`;
 }
 
+export type ModelProbeResult = {
+  ok: boolean;
+  latencyMs?: number;
+  message: string;
+  category?: string;
+  code?: string | null;
+  httpStatus?: number;
+  retryable?: boolean;
+  retryAfterMs?: number | null;
+  hint?: string;
+};
+
 async function probeModel(payload: {
   providerType?: string;
   modelName?: string;
@@ -101,14 +113,19 @@ async function probeModel(payload: {
   apiKey?: string;
   apiKeyEnv?: string | null;
   modelId?: string;
-}): Promise<{ ok: boolean; latencyMs?: number; message: string }> {
+}): Promise<ModelProbeResult> {
   if (payload.providerType === 'mock') {
     return { ok: true, latencyMs: 0, message: '离线诊断模型（mock）无需连接' };
   }
   const baseUrl = String(payload.baseUrl ?? '').trim();
   const modelName = String(payload.modelName ?? '').trim();
   if (!baseUrl || !modelName) {
-    return { ok: false, message: '请先填写 Base URL 和模型名称' };
+    return {
+      ok: false,
+      message: '请先填写 Base URL 和模型名称',
+      category: 'invalid_request',
+      retryable: false,
+    };
   }
   const apiKey = resolveProbeKey(payload);
   const startedAt = Date.now();
@@ -129,11 +146,45 @@ async function probeModel(payload: {
     });
     const latencyMs = Date.now() - startedAt;
     if (!response.ok) {
-      const text = (await response.text().catch(() => '')).slice(0, 300);
-      return { ok: false, latencyMs, message: describeHttpFailure(response.status, text) };
+      const text = (await response.text().catch(() => '')).slice(0, 500);
+      const classified = providerErrorFromResponse(response.status, text, response.headers);
+      return {
+        ok: false,
+        latencyMs,
+        message: classified.message,
+        category: classified.category,
+        code: classified.code,
+        httpStatus: response.status,
+        retryable: classified.retryable,
+        retryAfterMs: classified.retryAfterMs,
+      };
     }
-    await response.json().catch(() => null);
-    return { ok: true, latencyMs, message: `连接成功（${latencyMs} ms）` };
+    let body: any = null;
+    try {
+      body = await response.json();
+    } catch {
+      return {
+        ok: false,
+        latencyMs,
+        message: '服务返回 200，但响应不是合法 JSON；请检查 Base URL 是否指向 OpenAI-compatible 接口',
+        category: 'protocol',
+        code: 'invalid_json',
+        httpStatus: response.status,
+        retryable: false,
+      };
+    }
+    if (!Array.isArray(body?.choices) || body.choices.length === 0) {
+      return {
+        ok: false,
+        latencyMs,
+        message: '服务返回 200，但缺少 choices；请确认模型名和 OpenAI-compatible 协议',
+        category: 'protocol',
+        code: 'invalid_chat_response',
+        httpStatus: response.status,
+        retryable: false,
+      };
+    }
+    return { ok: true, latencyMs, message: `连接成功（${latencyMs} ms）`, category: 'ok' };
   } catch (error) {
     const timeout = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return {
@@ -141,6 +192,9 @@ async function probeModel(payload: {
       message: timeout
         ? '连接超时（20 秒），请检查 Base URL 与网络'
         : `无法连接模型服务：${errorMessage(error)}`,
+      category: timeout ? 'timeout' : 'network',
+      code: timeout ? 'probe_timeout' : 'network_error',
+      retryable: true,
     };
   }
 }

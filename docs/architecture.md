@@ -11,8 +11,10 @@ Electron（打包运行时）
               │     ├── ContextAssembler    token 预算 / 滚动摘要压缩 / 工具结果裁剪
               │     ├── MemoryService       模型提炼 + 规则兜底 / BM25 召回 / CRUD
               │     ├── KnowledgeService    段落感知切块 / BM25 检索
-              │     └── ToolRegistry        参数校验 / 权限策略 / 审批 / 超时 / 取消
-              ├── Provider 层（Node fetch + SSE 解析、重试、空闲超时、取消）
+              │     ├── ToolRegistry        参数校验 / 权限策略 / 审批 / 超时 / 取消
+              │     ├── ComputerAdapter   macOS JXA / Windows PowerShell+Win32
+              │     └── Diagnostics       能力体检 / 运行成功率 / P50-P95 / 错误分类
+              ├── Provider 层（Node fetch + SSE 解析、重试、空闲超时、取消、错误分类）
               │     └── OpenAI-compatible → Ollama / LM Studio / llama.cpp / vLLM / 远端
               └── @agent-harness/db（node:sqlite，WAL，进程内版本化迁移）
 ```
@@ -66,31 +68,53 @@ run_started → context（plan + 可选 compaction） → message_delta* → [to
 
 ## 知识库
 
-段落感知递归切块（空行 → 句子边界 → 硬切，目标 700 字符，块间 80 字符重叠且不超块长）；检索与记忆共用 BM25 + bigram；注入块 ≤ 1000 tokens。
+资料由 **Gateway 服务端自动解析、段落感知递归切块（空行 → 句子边界 → 硬切，目标 700 字符，块间 80 字符重叠且不超块长）并建立索引**；客户端只负责选择/传输原始内容，不参与切片算法。检索与记忆共用 BM25 + bigram，可选 Embedding 混合检索；注入块 ≤ 1000 tokens。Web 主流程使用“资料 / 知识片段 / 智能检索 / 重建索引”等用户术语，Embedding 与权重收进高级设置。
 
 ## Provider 层
 
 - `OpenAICompatibleProvider`：fetch 流式 + 手写 SSE 解析（跨 chunk 聚合 tool_calls、usage、`[DONE]`）；服务端忽略 stream 参数时自动按完整 JSON 处理；对声明 reasoning 能力的模型透传对话级 `reasoning_effort`
-- 重试：仅对可重试错误（连接失败 / 408 / 429 / 5xx）且**尚未输出任何文本**时重试 2 次（500ms / 1500ms 退避）
+- 重试：仅对可重试错误（连接失败 / 408 / 429 / 5xx）且**尚未输出任何文本**时重试 2 次（500ms / 1500ms 退避；参考 `Retry-After` 并封顶 5s）
 - 超时：流式按**空闲超时**（`MODEL_TIMEOUT_MS`，默认 120s，收到数据即重置）；`complete()` 内部调用按总超时（`INTERNAL_MODEL_TIMEOUT_MS`，默认 30s）
 - 取消：外部 AbortSignal 直接透传
+- 边界与错误分类：`ProviderError` 保留 HTTP 状态码、`category`（auth / not_found / rate_limit / timeout / network / server / invalid_request / context_length / protocol）、`retryable`、`code` 与 `retryAfterMs`；流式非法 JSON、空响应、流中断都会被归类，`runs.steps` 追加 error 步骤，SSE error 事件携带同样的结构化字段
+- 模型连接测试 `/api/models/test` 返回相同的错误分类与提示；评测页的“运行体检”直接从 `runs` 聚合最近窗口的成功率、P50/P95、平均工具步骤和失败分类，不依赖外部遥测
 - `MockProvider`：离线诊断，确定性回显，按 8 字符流式吐出
 
 ## 工具 / 工作区 / 审批（二期）
 
 - 工作区：`workspaces` 表 + `conversations.workspace_id`；文件工具只接受工作区内路径（`resolveWorkspacePath`：`path.relative` + `realpathSync` 检查，防 `..` 与符号链接逃逸）。
-- 内置工具：`calculator`、`current_time`、`inspect_project`、`list_dir`、`glob`、`grep`、`read_file`、`write_file`、`edit_file`、`apply_patch`（unified diff）、`run_command`（zsh -lc，环境变量白名单，超时 / 进程组回收，输出 60KB 截断 + spill 文件）、`git_status`、`git_diff`、`web_search`、`web_fetch`、`read_image`、`ask_user_question`、`todo_write`、`load_skill`、`run_subagent`、`computer`。
+- 内置工具：`calculator`、`current_time`、`inspect_project`、`list_dir`、`glob`、`grep`、`read_file`、`write_file`、`edit_file`、`apply_patch`（unified diff）、`run_command`（zsh -lc，环境变量白名单，超时 / 进程组回收，输出 60KB 截断 + spill 文件）、`ssh_exec`（系统 OpenSSH，非交互、超时、取消、输出截断）、`git_status`、`git_diff`、`web_search`、`web_fetch`、`read_image`、`ask_user_question`、`todo_write`、`load_skill`、`run_subagent`、`computer`。
 - 执行管线：JSON 解析 → schema 校验 → `evaluateToolPolicy`（readonly / ask / auto；越界与危险命令 → ask(high)）→ 审批（`approval_request` SSE ↔ `POST /api/runs/:id/approvals/:approvalId`；`approvals` / `approval_rules` 表）→ 执行（`tool_output` 流式输出）→ `tool_result`（含 fileChanges）→ 写入 `runs.steps` 与 `file_changes`。
 - 工具调用逐个顺序执行，便于审批与结果可预测。`ask_user_question` 与 `todo_write` 由 runtime 特殊处理（`question` / `todo` SSE 事件）。
 - 改动回滚：`POST /api/runs/:id/rollback` 按 `file_changes.before_content` 逆序恢复；新建文件删除。
 - 上下文：`@file` / `@dir` / `@conv:<id>` 引用注入；`planMode` 时工具列表置空并附加计划指令；`TOOL_RESULT_MAX_CHARS`（默认 8000）可配。
 
-## Computer Use / 编码闭环（v1.1）
+## Computer Use / 编码闭环（v1.1 → v1.2）
 
 - **编码工具**：`inspect_project` 读取语言分布、项目清单、package scripts、依赖技术栈和 Git 信息；`git_status` / `git_diff` 只读查看分支、工作区状态与 unified diff。内置「编码工程师」助手由迁移 v11 与新库种子共同提供。
-- **Computer Use**：`computer` 是统一入口（`state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key`）。macOS 通过系统 `osascript`（CoreGraphics / System Events）发送输入、`screencapture` 抓主屏；不依赖第三方工具。
+- **工程规范基线**：编码类助手（拥有写文件 / patch / run_command 等工具）在规则开启时额外注入 `<engineering_baseline>`，要求先读项目规则与相邻实现、沿用命名与目录、最小改动、用项目脚本验证并审阅 diff；项目规则排在用户规则之前，优先级更高。规则页可把 `CODING_RULE_TEMPLATE` 插入用户规则编辑器。
+- **Computer Use**：`computer` 是统一入口（`state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key`）。平台适配器：
+  - macOS：`osascript`（CoreGraphics / System Events）发送输入、`screencapture` 抓主屏；
+  - Windows：PowerShell + Win32 `SetCursorPos / mouse_event / SendInput / keybd_event`，`System.Drawing.CopyFromScreen` 截图，`Start-Process` 打开应用或 URL；
+  - 其它平台：明确返回不支持。
+  Windows 适配器在无 Windows 环境下只通过纯函数测试与 TypeScript 构建，真机验收明确留待 Windows 设备。
 - **截图与视觉**：截图存 `<dataDir>/computer-screenshots`（保留最近 40 张）；工具结果先移除 `dataUrl`，再由 runtime 仅对声明 `vision` 的模型追加 `image_url` 消息；SSE / trace 保留 `previewPath` 与元信息，Web 通过 `/api/computer/screenshots/:file` 预览。
 - **权限策略**：`computer` 的只读模式直接拒绝；每步询问模式返回 high risk ask，runtime 禁止用已保存的会话 / 工作区 / 全局规则绕过；自动模式直接执行。`GET /api/computer/status` 返回平台、屏幕、当前应用与辅助功能权限诊断。
+
+## 远程执行（SSH，v1.2）
+
+`ssh_exec` 参数化调用系统 OpenSSH：默认 `BatchMode=yes`、`ConnectTimeout`、`ServerAliveInterval`、`StrictHostKeyChecking=accept-new`，支持主机名 / IP / `~/.ssh/config` 别名、`user`、`port`、`identity_file`、远端 `cwd`（POSIX shell 引号转义）、总超时与取消。禁止选项注入；输出 60KB 捕获上限、20KB 返回上限并写 spill 文件。认证失败、主机密钥变更、DNS、端口、超时均有可读错误；只读模式拒绝，询问模式每次 high-risk 确认且不可保存为永久规则，自动模式允许。
+
+## 运行体检 API
+
+`GET /api/diagnostics/overview?days=14` 聚合：
+- 运行时版本 / 平台 / Node / 数据目录；
+- 模型数量与能力统计、工具数、Computer Use 状态、SSH 客户端状态、规则状态、知识库片段与索引失败数、有效/归档记忆数；
+- 最近 N 天主运行的成功率、P50/P95 耗时、平均工具步骤和失败分类。
+
+## 前端分包
+
+Web 端使用 React.lazy 按页面拆分 Chat / Library / Settings / Evals，Vite `manualChunks` 将 React、React Router 依赖拆为 vendor chunk；主入口只保留布局与路由骨架。Electron 安装包发行体系和 Gateway 单 bundle 仍属于后续发行工程。
 
 ## 桌面端（Electron）
 

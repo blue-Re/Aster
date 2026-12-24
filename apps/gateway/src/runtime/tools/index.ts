@@ -2,6 +2,7 @@ import { evaluateExpression } from './calculator.js';
 import { codingTools } from './coding-tools.js';
 import { computerTool } from './computer-tools.js';
 import { shellTool } from './shell-tool.js';
+import { sshTool } from './ssh-tool.js';
 import { webTools } from './web-tools.js';
 import { workspaceTools } from './workspace-tools.js';
 import { resolveWorkspacePath } from '../workspace.js';
@@ -176,6 +177,7 @@ const BUILTIN_TOOLS: BuiltinTool[] = [
   ...workspaceTools,
   ...codingTools,
   shellTool,
+  sshTool,
   computerTool,
   ...webTools,
   ASK_USER_TOOL,
@@ -379,6 +381,8 @@ export function summarizeToolCall(name: string, args: Record<string, unknown>): 
       return `应用补丁（${patchPaths(String(args.patch ?? '')).length || '?'} 个文件）`;
     case 'run_command':
       return `运行命令：${str(args.command)}`;
+    case 'ssh_exec':
+      return `SSH ${args.user ? `${str(args.user, 60)}@` : ''}${str(args.host, 120)}:${str(args.port ?? 22, 8)}：${str(args.command, 160)}`;
     case 'inspect_project':
       return '检查项目结构与 Git 状态';
     case 'git_status':
@@ -463,6 +467,25 @@ export function evaluateToolPolicy(
   const summary = summarizeToolCall(name, args);
   if (tool.requiresWorkspace && !options.workspaceRoot) {
     return { action: 'deny', risk: 'low', summary, reason: '当前对话还没有选择工作区，请先在顶部选择工作区' };
+  }
+  if (name === 'ssh_exec') {
+    if (options.mode === 'readonly') {
+      return {
+        action: 'deny',
+        risk: 'high',
+        summary,
+        reason: '当前权限模式为「只读」，禁止远程执行 SSH 命令。请切换到「每步询问」或「自动」。',
+      };
+    }
+    if (options.mode === 'auto') {
+      return { action: 'allow', risk: 'high', summary };
+    }
+    return {
+      action: 'ask',
+      risk: 'high',
+      summary,
+      reason: 'SSH 会在远端服务器执行命令；每次执行前必须单独确认，不能永久放行。需要连续自主操作时，请显式切换为「自动」。',
+    };
   }
   if (name === 'computer') {
     if (options.mode === 'readonly') {

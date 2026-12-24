@@ -1,5 +1,5 @@
 import { config } from '../config/index.js';
-import { ProviderError, isAbortError } from '../runtime/errors.js';
+import { ProviderError, isAbortError, type ProviderErrorCategory } from '../runtime/errors.js';
 import type {
   ChatProvider,
   ProviderCompletion,
@@ -64,8 +64,70 @@ function normalizeToolCalls(raw: unknown): ToolCallPayload[] {
   return calls;
 }
 
-function providerErrorFromResponse(status: number, bodyText: string): ProviderError {
+export type HttpErrorClassification = {
+  category: ProviderErrorCategory;
+  retryable: boolean;
+  hint: string;
+  code: string;
+};
+
+function classifyHttpFailure(status: number, detail: string): HttpErrorClassification {
+  const normalized = detail.toLowerCase();
+  if (status === 401 || status === 403) {
+    return { category: 'auth', retryable: false, hint: 'API Key 无效或没有权限', code: `http_${status}` };
+  }
+  if (status === 404) {
+    return {
+      category: 'not_found',
+      retryable: false,
+      hint: '模型不存在，或 Base URL 路径不正确',
+      code: 'http_404',
+    };
+  }
+  if (status === 429) {
+    return { category: 'rate_limit', retryable: true, hint: '请求过于频繁或额度不足', code: 'http_429' };
+  }
+  if (status === 408 || status === 504) {
+    return { category: 'timeout', retryable: true, hint: '模型服务响应超时', code: `http_${status}` };
+  }
+  if (status >= 500) {
+    return { category: 'server', retryable: true, hint: '模型服务暂时不可用', code: `http_${status}` };
+  }
+  if (
+    status === 413 ||
+    /context[ _-]?length|maximum context|too many tokens|max[ _-]?tokens.*exceed|输入.*过长|上下文.*(超|长)/i.test(normalized)
+  ) {
+    return {
+      category: 'context_length',
+      retryable: false,
+      hint: '上下文超过模型限制，请缩短历史、降低输出预算或开启新对话',
+      code: 'context_length_exceeded',
+    };
+  }
+  return {
+    category: 'invalid_request',
+    retryable: false,
+    hint: '请求参数不被模型服务接受，请检查模型名、能力和参数',
+    code: `http_${status}`,
+  };
+}
+
+function parseRetryAfter(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(60_000, Math.round(seconds * 1000));
+  const timestamp = Date.parse(value);
+  if (Number.isFinite(timestamp)) return Math.min(60_000, Math.max(0, timestamp - Date.now()));
+  return undefined;
+}
+
+export function providerErrorFromResponse(
+  status: number,
+  bodyText: string,
+  headers?: Headers,
+): ProviderError {
   let detail = bodyText.slice(0, 500);
+  let upstreamCode = '';
   try {
     const parsed = JSON.parse(bodyText);
     detail =
@@ -73,11 +135,23 @@ function providerErrorFromResponse(status: number, bodyText: string): ProviderEr
       parsed?.detail ??
       parsed?.message ??
       (typeof parsed?.error === 'string' ? parsed.error : detail);
+    upstreamCode = String(parsed?.error?.code ?? parsed?.code ?? '').trim();
   } catch {
     // 保留原始文本
   }
-  const retryable = status === 408 || status === 429 || status >= 500;
-  return new ProviderError(`模型服务返回 ${status}：${String(detail).trim() || '无详细信息'}`, status, retryable);
+  const cleanDetail = String(detail).trim();
+  const classification = classifyHttpFailure(status, cleanDetail);
+  const retryAfterMs = parseRetryAfter(headers?.get('retry-after'));
+  return new ProviderError(
+    `${classification.hint}（HTTP ${status}）${cleanDetail ? `：${cleanDetail}` : ''}`,
+    status,
+    classification.retryable,
+    {
+      category: classification.category,
+      code: upstreamCode || classification.code,
+      retryAfterMs,
+    },
+  );
 }
 
 function sleep(ms: number): Promise<void> {
@@ -136,7 +210,8 @@ export class OpenAICompatibleProvider implements ChatProvider {
           !emittedText &&
           attempt < RETRY_DELAYS_MS.length;
         if (!retryable) throw error;
-        await sleep(RETRY_DELAYS_MS[attempt]);
+        const wait = Math.min(5_000, Math.max(RETRY_DELAYS_MS[attempt], error.retryAfterMs ?? 0));
+        await sleep(wait);
       }
     }
   }
@@ -171,24 +246,43 @@ export class OpenAICompatibleProvider implements ChatProvider {
         });
       } catch (error) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        if (idleTimedOut) throw new ProviderError(`模型服务响应超时（${config.modelIdleTimeoutMs} ms）`, undefined, true);
+        if (idleTimedOut) throw new ProviderError(`模型服务响应超时（${config.modelIdleTimeoutMs} ms）`, undefined, true, { category: 'timeout', code: 'response_timeout' });
         throw new ProviderError(
           `无法连接模型服务 ${url}：${error instanceof Error ? error.message : String(error)}`,
           undefined,
           true,
+          { category: 'network', code: 'network_error' },
         );
       }
 
       if (!response.ok) {
         const text = await response.text().catch(() => '');
-        throw providerErrorFromResponse(response.status, text);
+        throw providerErrorFromResponse(response.status, text, response.headers);
       }
 
       const contentType = response.headers.get('content-type') ?? '';
       if (!contentType.includes('text/event-stream')) {
         // 服务端忽略了 stream 参数，按完整 JSON 处理
-        const json = (await response.json()) as any;
-        const message = json?.choices?.[0]?.message ?? {};
+        let json: any;
+        try {
+          json = await response.json();
+        } catch (error) {
+          throw new ProviderError(
+            `模型响应不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+            response.status,
+            false,
+            { category: 'protocol', code: 'invalid_json' },
+          );
+        }
+        if (!Array.isArray(json?.choices) || json.choices.length === 0) {
+          throw new ProviderError(
+            '模型响应缺少 choices，可能不是 OpenAI-compatible 对话接口',
+            response.status,
+            false,
+            { category: 'protocol', code: 'invalid_chat_response' },
+          );
+        }
+        const message = json.choices[0]?.message ?? {};
         const content = typeof message.content === 'string' ? message.content : '';
         if (content) yield { type: 'text', text: content };
         yield {
@@ -201,7 +295,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
         return;
       }
 
-      if (!response.body) throw new ProviderError('模型服务返回了空响应体');
+      if (!response.body) throw new ProviderError('模型服务返回了空响应体', response.status, false, { category: 'protocol', code: 'empty_body' });
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -226,12 +320,17 @@ export class OpenAICompatibleProvider implements ChatProvider {
           try {
             chunk = JSON.parse(payload);
           } catch {
-            continue;
+            throw new ProviderError(
+              `模型流式响应不是合法 JSON：${payload.slice(0, 120)}`,
+              undefined,
+              false,
+              { category: 'protocol', code: 'invalid_sse_json' },
+            );
           }
           if (chunk.usage) usage = readUsage(chunk.usage) ?? usage;
           if (chunk.error) {
             const message = typeof chunk.error === 'string' ? chunk.error : chunk.error?.message ?? JSON.stringify(chunk.error);
-            throw new ProviderError(`模型服务返回错误：${message}`);
+            throw new ProviderError(`模型服务返回错误：${message}`, undefined, false, { category: 'protocol', code: 'stream_error_event' });
           }
           const choice = chunk.choices?.[0];
           if (!choice) continue;
@@ -260,12 +359,20 @@ export class OpenAICompatibleProvider implements ChatProvider {
         } catch (error) {
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
           if (idleTimedOut) {
-            throw new ProviderError(`模型输出中断：超过 ${config.modelIdleTimeoutMs} ms 没有新数据`, undefined, true);
+            throw new ProviderError(`模型输出中断：超过 ${config.modelIdleTimeoutMs} ms 没有新数据`, undefined, true, { category: 'timeout', code: 'stream_idle_timeout' });
           }
           if (isAbortError(error)) throw error;
-          throw new ProviderError(`读取模型输出失败：${error instanceof Error ? error.message : String(error)}`, undefined, true);
+          throw new ProviderError(`读取模型输出失败：${error instanceof Error ? error.message : String(error)}`, undefined, true, { category: 'network', code: 'stream_read_error' });
         }
-        if (readResult.done) break;
+        if (readResult.done) {
+          const tail = (buffer + decoder.decode()).trim();
+          if (tail) {
+            const before = content.length;
+            handleEvent(tail);
+            if (content.length > before) yield { type: 'text', text: content.slice(before) };
+          }
+          break;
+        }
         armIdleTimer();
         buffer += decoder.decode(readResult.value, { stream: true });
         buffer = buffer.replace(/\r\n/g, '\n');
@@ -283,6 +390,15 @@ export class OpenAICompatibleProvider implements ChatProvider {
           }
           if (sawDone) break;
         }
+      }
+
+      if (!sawDone && !finishReason) {
+        throw new ProviderError(
+          '模型输出连接意外中断，未收到结束标记',
+          undefined,
+          true,
+          { category: 'network', code: 'stream_interrupted' },
+        );
       }
 
       const calls: ToolCallPayload[] = [...toolCalls.entries()]
@@ -316,17 +432,35 @@ export class OpenAICompatibleProvider implements ChatProvider {
       });
     } catch (error) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      if (isAbortError(error)) throw new ProviderError(`模型调用超时（${config.internalModelTimeoutMs} ms）`, undefined, true);
-      throw new ProviderError(`无法连接模型服务 ${url}：${error instanceof Error ? error.message : String(error)}`, undefined, true);
+      if (isAbortError(error)) throw new ProviderError(`模型调用超时（${config.internalModelTimeoutMs} ms）`, undefined, true, { category: 'timeout', code: 'request_timeout' });
+      throw new ProviderError(`无法连接模型服务 ${url}：${error instanceof Error ? error.message : String(error)}`, undefined, true, { category: 'network', code: 'network_error' });
     }
 
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      throw providerErrorFromResponse(response.status, text);
+      throw providerErrorFromResponse(response.status, text, response.headers);
     }
 
-    const json = (await response.json()) as any;
-    const message = json?.choices?.[0]?.message ?? {};
+    let json: any;
+    try {
+      json = await response.json();
+    } catch (error) {
+      throw new ProviderError(
+        `模型响应不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+        response.status,
+        false,
+        { category: 'protocol', code: 'invalid_json' },
+      );
+    }
+    if (!Array.isArray(json?.choices) || json.choices.length === 0) {
+      throw new ProviderError(
+        '模型响应缺少 choices，可能不是 OpenAI-compatible 对话接口',
+        response.status,
+        false,
+        { category: 'protocol', code: 'invalid_chat_response' },
+      );
+    }
+    const message = json.choices[0]?.message ?? {};
     const content = typeof message.content === 'string' ? message.content : '';
     return { content, usage: readUsage(json?.usage) };
   }

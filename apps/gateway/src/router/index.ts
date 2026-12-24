@@ -17,6 +17,7 @@ import { CommandController, RuleController, SkillController } from '../controlle
 import { AutomationController } from '../controllers/automations/index.js';
 import { EvalController } from '../controllers/evals/index.js';
 import { PluginController } from '../controllers/plugins/index.js';
+import { DiagnosticsController } from '../controllers/diagnostics/index.js';
 
 export function createRouter() {
   const router = new Router({ prefix: '/api' });
@@ -40,8 +41,10 @@ export function createRouter() {
   const automations = new AutomationController();
   const evals = new EvalController();
   const plugins = new PluginController();
+  const diagnostics = new DiagnosticsController();
 
   router.get('/health', (ctx) => health.get(ctx));
+  router.get('/diagnostics/overview', (ctx) => diagnostics.overview(ctx));
 
   router.get('/models', (ctx) => models.list(ctx));
   router.get('/models/discover', (ctx) => models.discover(ctx));

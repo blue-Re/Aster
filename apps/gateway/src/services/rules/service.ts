@@ -23,6 +23,67 @@ export type RulesCollection = {
   totalChars: number;
 };
 
+export const ENGINEERING_BASELINE = [
+  '以下工程基线只在编码/文件修改任务中生效；项目自己的 AGENTS.md / .agent-harness/rules 优先级更高。',
+  '1. 修改前先读项目规则、格式化/检查配置和最相近的现有实现，文件命名、目录布局、导入方式、错误处理、日志和注释语言必须跟随已有项目。',
+  '2. 只做与任务相关的最小改动，不顺手重排无关代码，不无故引入新依赖、新目录或新风格。',
+  '3. 使用项目已有的包管理器和脚本执行验证；修改代码后运行最相关的测试、类型检查或构建，并阅读实际结果。',
+  '4. 收尾检查 git diff，确认没有调试代码、密钥、生成物和无关改动；明确区分已执行的验证与未验证项。',
+].join('\n');
+
+export const CODING_RULE_TEMPLATE = `# 项目编码规范
+
+> 本文件放在项目根目录 AGENTS.md 或 .agent-harness/rules/ 下，Glass Harness 会在编码任务中优先遵守。
+
+## 项目约定
+
+- 语言 / 运行时：
+- 包管理器：
+- 代码风格配置（ESLint / Prettier / Ruff / gofmt 等）：
+- 测试目录与命名：
+- 文件与目录命名：
+- 导入 / 模块组织：
+- 错误处理与日志：
+- 注释与文档语言：
+
+## 执行要求
+
+1. 修改前先读相邻代码和项目规则，沿用现有命名、分层和导出方式。
+2. 不顺手重排无关代码，不无故引入新依赖；新增依赖前先说明理由。
+3. 修改后使用项目既有脚本运行测试 / 类型检查 / 构建，并在答复里写明实际结果。
+4. 收尾查看 git diff，确认没有调试输出、密钥、生成物和无关改动。
+`;
+
+const ENGINEERING_TOOL_NAMES = new Set([
+  'inspect_project',
+  'write_file',
+  'edit_file',
+  'apply_patch',
+  'run_command',
+  'git_status',
+  'git_diff',
+]);
+
+export function shouldInjectEngineeringBaseline(input: {
+  agentId: string;
+  agentName: string;
+  agentDescription: string;
+  toolNames: string[];
+  userInput: string;
+}): boolean {
+  if (input.agentId === 'agent_code_engineer') return true;
+  if (!input.toolNames.some((name) => ENGINEERING_TOOL_NAMES.has(name))) return false;
+  const agentLabel = `${input.agentName} ${input.agentDescription}`;
+  if (/编码|编程|开发|coder|engineer|developer/i.test(agentLabel)) return true;
+  return /代码|源码|函数|模块|接口|依赖|脚本|测试|重构|修复|实现|bug|patch|diff|git|工作区|文件|code|coding|refactor|implement/i.test(
+    input.userInput,
+  );
+}
+
+export function buildEngineeringBaselineBlock(): string {
+  return `<engineering_baseline>\n${ENGINEERING_BASELINE}\n</engineering_baseline>`;
+}
+
 const RULES_ENABLED_KEY = 'rules.enabled';
 const MAX_FILE_CHARS = 12_000;
 const MAX_TOTAL_CHARS = 24_000;
@@ -72,14 +133,18 @@ export function buildRulesBlock(items: RuleItem[]): string {
   if (items.length === 0) return '';
   let remaining = MAX_TOTAL_CHARS;
   const sections: string[] = [];
-  for (const item of items) {
+  const ordered = [...items].sort((a, b) => {
+    if (a.scope === b.scope) return 0;
+    return a.scope === 'project' ? -1 : 1;
+  });
+  for (const item of ordered) {
     if (remaining <= 0) break;
     const label = item.scope === 'project' ? `项目规则 · ${item.name}` : `用户规则 · ${item.name}`;
     const content = item.content.length > remaining ? `${item.content.slice(0, remaining)}\n…[规则过长，已截断]` : item.content;
     remaining -= Math.min(item.content.length, remaining);
     sections.push(`### ${label}\n${content.trim()}`);
   }
-  return `<rules>\n以下规则由用户 / 项目提供，必须严格遵守（与系统指令冲突时以系统指令为准）：\n\n${sections.join('\n\n')}\n</rules>`;
+  return `<rules>\n以下规则由用户 / 项目提供，必须严格遵守；项目规则优先于用户规则，与系统指令冲突时以系统指令为准：\n\n${sections.join('\n\n')}\n</rules>`;
 }
 
 export function collectRules(options: {

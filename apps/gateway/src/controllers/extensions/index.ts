@@ -16,6 +16,7 @@ import {
   userCommandsDir,
 } from '../../services/commands/service.js';
 import {
+  CODING_RULE_TEMPLATE,
   collectRules,
   saveUserRules,
   setRulesEnabled,
@@ -122,6 +123,7 @@ export class RuleController {
       items: result.items,
       totalChars: result.totalChars,
       userPath: userRulesPath(config.dataDir),
+      template: CODING_RULE_TEMPLATE,
     };
   }
 

@@ -1,10 +1,16 @@
+import { lazy, Suspense, type ReactNode } from 'react';
 import { createHashRouter, Navigate } from 'react-router-dom';
 import { AppLayout } from '../layout';
-import { ChatPage } from '../pages/chat';
-import { LibraryPage } from '../pages/library';
-import { SettingsPage } from '../pages/settings';
-import { EvalsPage } from '../pages/evals';
 import { useAppData } from '../state/app';
+
+const ChatPage = lazy(() => import('../pages/chat').then((module) => ({ default: module.ChatPage })));
+const LibraryPage = lazy(() => import('../pages/library').then((module) => ({ default: module.LibraryPage })));
+const SettingsPage = lazy(() => import('../pages/settings').then((module) => ({ default: module.SettingsPage })));
+const EvalsPage = lazy(() => import('../pages/evals').then((module) => ({ default: module.EvalsPage })));
+
+function lazyPage(node: ReactNode) {
+  return <Suspense fallback={<div className="page-loading">正在加载页面…</div>}>{node}</Suspense>;
+}
 
 /** 首页：有历史会话就打开最近的一条，否则进入新对话。 */
 function Landing() {
@@ -23,11 +29,11 @@ export const router = createHashRouter([
     element: <AppLayout />,
     children: [
       { index: true, element: <Landing /> },
-      { path: 'chat', element: <ChatPage /> },
-      { path: 'chat/:id', element: <ChatPage /> },
-      { path: 'library', element: <LibraryPage /> },
-      { path: 'evals', element: <EvalsPage /> },
-      { path: 'settings', element: <SettingsPage /> },
+      { path: 'chat', element: lazyPage(<ChatPage />) },
+      { path: 'chat/:id', element: lazyPage(<ChatPage />) },
+      { path: 'library', element: lazyPage(<LibraryPage />) },
+      { path: 'evals', element: lazyPage(<EvalsPage />) },
+      { path: 'settings', element: lazyPage(<SettingsPage />) },
       // 旧地址兼容：都重定向到新的二级页面
       { path: 'overview', element: <Navigate to="/chat" replace /> },
       { path: 'models', element: <Navigate to="/settings?tab=models" replace /> },

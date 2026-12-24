@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync 
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { executeWindowsAction, getWindowsComputerStatus } from './computer-windows.js';
 import type { BuiltinTool, ToolExecutionContext } from './types.js';
 
 const execFileAsync = promisify(execFile);
@@ -249,8 +250,10 @@ type MacState = {
 export type ComputerStatus = {
   supported: boolean;
   platform: NodeJS.Platform;
+  backend?: 'macos' | 'windows' | 'unsupported';
   osascriptAvailable: boolean;
   screencaptureAvailable: boolean;
+  powershellAvailable?: boolean;
   accessibilityTrusted: boolean | null;
   screen: ScreenInfo | null;
   activeApp: string | null;
@@ -259,7 +262,7 @@ export type ComputerStatus = {
 
 function ensureMac(): void {
   if (process.platform !== 'darwin') {
-    throw new Error('Computer Use 当前仅支持 macOS；Windows / Linux 支持在后续迭代规划中。');
+    throw new Error('当前操作需要 macOS 的 JXA / screencapture 实现；Windows 由独立适配器处理。');
   }
 }
 
@@ -627,16 +630,21 @@ async function takeScreenshot(context: ToolExecutionContext): Promise<Record<str
 }
 
 export async function getComputerStatus(): Promise<ComputerStatus> {
+  if (process.platform === 'win32') {
+    return (await getWindowsComputerStatus()) as ComputerStatus;
+  }
   if (process.platform !== 'darwin') {
     return {
       supported: false,
       platform: process.platform,
+      backend: 'unsupported',
       osascriptAvailable: false,
       screencaptureAvailable: false,
+      powershellAvailable: false,
       accessibilityTrusted: null,
       screen: null,
       activeApp: null,
-      hint: 'Computer Use 当前仅支持 macOS；Windows / Linux 支持在后续迭代规划中。',
+      hint: 'Computer Use 当前支持 macOS 和 Windows；此平台暂不支持。',
     };
   }
   try {
@@ -644,8 +652,10 @@ export async function getComputerStatus(): Promise<ComputerStatus> {
     return {
       supported: true,
       platform: process.platform,
+      backend: 'macos',
       osascriptAvailable: existsSync(OSASCRIPT),
       screencaptureAvailable: existsSync(SCREENCAPTURE),
+      powershellAvailable: false,
       accessibilityTrusted: state.accessibilityTrusted,
       screen: state.screen,
       activeApp: state.activeApp?.name ?? null,
@@ -657,8 +667,10 @@ export async function getComputerStatus(): Promise<ComputerStatus> {
     return {
       supported: true,
       platform: process.platform,
+      backend: 'macos',
       osascriptAvailable: existsSync(OSASCRIPT),
       screencaptureAvailable: existsSync(SCREENCAPTURE),
+      powershellAvailable: false,
       accessibilityTrusted: null,
       screen: null,
       activeApp: null,
@@ -668,6 +680,10 @@ export async function getComputerStatus(): Promise<ComputerStatus> {
 }
 
 async function executeAction(args: Record<string, unknown>, context: ToolExecutionContext): Promise<unknown> {
+  if (process.platform === 'win32') return executeWindowsAction(args, context);
+  if (process.platform !== 'darwin') {
+    throw new Error('Computer Use 当前支持 macOS 和 Windows；此平台暂不支持。');
+  }
   const action = String(args.action ?? '').trim();
   switch (action) {
     case 'state': {
@@ -888,7 +904,7 @@ async function executeAction(args: Record<string, unknown>, context: ToolExecuti
 export const computerTool: BuiltinTool = {
   name: 'computer',
   description:
-    '根据对话直接操作当前电脑（当前 macOS）。先用 state 或 screenshot 观察当前屏幕和前台应用，再执行 open_app / open_url / click / type / key / scroll / drag。坐标默认使用最近一次截图的像素坐标（coordinate_space=screenshot），也可传 screen 使用屏幕逻辑点。需要 macOS 辅助功能与屏幕录制权限；只有声明 vision 能力的模型才能看懂截图。每次 GUI 操作都应先观察、再小步执行、再截图确认。',
+    '根据对话直接操作当前电脑（支持 macOS / Windows）。先用 state 或 screenshot 观察当前屏幕和前台应用，再执行 open_app / open_url / click / type / key / scroll / drag。坐标默认使用最近一次截图的像素坐标（coordinate_space=screenshot），也可传 screen 使用屏幕逻辑点。macOS 需要辅助功能与屏幕录制权限，Windows 普通桌面无需辅助功能授权但对 UAC 提权窗口/锁屏有限制；只有声明 vision 能力的模型才能看懂截图。每次 GUI 操作都应先观察、再小步执行、再截图确认。',
   inputSchema: {
     type: 'object',
     properties: {
