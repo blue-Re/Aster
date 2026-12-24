@@ -111,7 +111,9 @@ export function createRouter() {
   router.get('/tools', (ctx) => tools.list(ctx));
   router.get('/computer/status', (ctx) => computer.status(ctx));
   router.get('/computer/screenshots/:file', (ctx) => computer.screenshot(ctx));
+  router.post('/attachments', (ctx) => attachments.upload(ctx));
   router.get('/attachments/:file', (ctx) => attachments.get(ctx));
+  router.delete('/attachments/:file', (ctx) => attachments.remove(ctx));
 
   // 四期：MCP 客户端
   router.get('/mcp-servers', (ctx) => mcp.list(ctx));

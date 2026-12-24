@@ -29,6 +29,7 @@ import type {
   RuleItem,
   Run,
   SkillInfo,
+  StoredAttachment,
   StreamEvent,
   ToolInfo,
   Workspace,
@@ -412,6 +413,12 @@ export const api = {
   // 工具
   tools: async () => (await request<{ items: ToolInfo[] }>('/tools')).items,
   computerStatus: () => request<ComputerStatus>('/computer/status'),
+  uploadAttachment: (
+    payload: { name: string; mime: string; dataUrl: string },
+    onProgress?: (progress: UploadProgress) => void,
+  ) => uploadJsonWithProgress<StoredAttachment>('/attachments', payload, onProgress),
+  deleteAttachment: (id: string) =>
+    request<void>(`/attachments/${encodeURIComponent(id)}`, json('DELETE')),
 
   // 工作区
   workspaces: async () => (await request<{ items: Workspace[] }>('/workspaces')).items,
@@ -640,13 +647,14 @@ export async function streamMessage(
   input: string,
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
-  options: { planMode?: boolean; images?: MessageImage[] } = {},
+  options: { planMode?: boolean; attachments?: StoredAttachment[]; images?: MessageImage[] } = {},
 ): Promise<void> {
   await consumeSse(
     `/conversations/${conversationId}/messages`,
     {
       input,
       ...(options.planMode ? { planMode: true } : {}),
+      ...(options.attachments && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
       ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
     },
     onEvent,
@@ -664,13 +672,14 @@ export async function rerunMessage(
   input: string | undefined,
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
-  options: { planMode?: boolean; images?: MessageImage[] } = {},
+  options: { planMode?: boolean; attachments?: StoredAttachment[]; images?: MessageImage[] } = {},
 ): Promise<void> {
   await consumeSse(
     `/conversations/${conversationId}/messages/${messageId}/rerun`,
     {
       ...(input !== undefined ? { input } : {}),
       ...(options.planMode ? { planMode: true } : {}),
+      ...(options.attachments && options.attachments.length > 0 ? { attachments: options.attachments } : {}),
       ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
     },
     onEvent,

@@ -24,6 +24,7 @@ export type IconName =
   | 'folder'
   | 'file'
   | 'image'
+  | 'paperclip'
   | 'chat'
   | 'beaker'
   | 'laptop'
@@ -122,6 +123,9 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle cx="8.5" cy="9.5" r="1.5" />
       <path d="M4 17l5-5 4 4 2-2 5 5" />
     </>
+  ),
+  paperclip: (
+    <path d="M20.4 11.6l-8.7 8.7a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 1 1-2.8-2.8l8.3-8.3" />
   ),
   chat: (
     <>

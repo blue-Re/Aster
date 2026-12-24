@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import type { HarnessDb } from '@agent-harness/db';
-import type { ContextPlan, MemoryEventItem, MessageImage, StreamEvent, UsageInfo } from '@agent-harness/contracts';
+import { storedAttachmentSchema } from '@agent-harness/contracts';
+import type {
+  ContextPlan,
+  MemoryEventItem,
+  MessageImage,
+  StoredAttachment,
+  StreamEvent,
+  UsageInfo,
+} from '@agent-harness/contracts';
 import { config } from '../../config/index.js';
 import { getProvider } from '../../providers/factory.js';
 import type { ChatProvider, ProviderMessage, ProviderTool, ToolCallPayload } from '../../providers/types.js';
@@ -36,6 +43,12 @@ import { buildEngineeringBaselineBlock, collectRules, shouldInjectEngineeringBas
 import { buildSkillsBlock, listSkills } from '../skills/service.js';
 import { runSubagentTasks, type SubagentTaskInput } from '../subagents/run.js';
 import {
+  AttachmentService,
+  buildAttachmentContext,
+  type ResolvedAttachment,
+} from '../attachments/index.js';
+import { isVisionImageMime } from '../attachments/extract.js';
+import {
   assembleContext,
   fitMessagesToBudget,
   type AssembleResult,
@@ -50,47 +63,6 @@ const MEMORY_BLOCK_MAX_TOKENS = 800;
 const KNOWLEDGE_BLOCK_MAX_TOKENS = 1000;
 const MEMORY_RECALL_LIMIT = 6;
 const KNOWLEDGE_RECALL_LIMIT = 5;
-const IMAGE_MIME_EXT: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-};
-
-type StoredMessageImage = {
-  id: string;
-  name: string;
-  mime: string;
-  size: number;
-  url: string;
-  dataUrl: string;
-};
-
-function persistMessageImages(images: MessageImage[]): StoredMessageImage[] {
-  if (images.length === 0) return [];
-  const dir = join(config.dataDir, 'attachments');
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stored: StoredMessageImage[] = [];
-  for (const image of images) {
-    const ext = IMAGE_MIME_EXT[image.mime];
-    if (!ext) continue;
-    const comma = image.dataUrl.indexOf(',');
-    const buffer = Buffer.from(comma >= 0 ? image.dataUrl.slice(comma + 1) : '', 'base64');
-    if (buffer.length === 0 || buffer.length > 4_000_000) continue;
-    const id = `attachment-${randomUUID()}`;
-    const filename = `${id}.${ext}`;
-    writeFileSync(join(dir, filename), buffer, { mode: 0o600 });
-    stored.push({
-      id,
-      name: image.name,
-      mime: image.mime,
-      size: buffer.length,
-      url: `/attachments/${filename}`,
-      dataUrl: image.dataUrl,
-    });
-  }
-  return stored;
-}
 
 export function truncateToolResult(text: string, maxChars = config.toolResultMaxChars): string {
   if (text.length <= maxChars) return text;
@@ -169,7 +141,9 @@ export type RunTurnParams = {
   reuseUserMessageId?: string;
   /** 计划模式：只输出计划，不调用工具 */
   planMode?: boolean;
-  /** 当前用户消息附带的图片附件 */
+  /** 当前用户消息附带的通用附件（已上传到本地附件目录） */
+  attachments?: StoredAttachment[];
+  /** 旧版图片附件协议，继续兼容已有客户端与历史重跑 */
   images?: MessageImage[];
 };
 
@@ -192,6 +166,7 @@ export class AgentRuntime {
   private readonly fileChanges: FileChangeRepository;
   private readonly approvals: ApprovalRepository;
   private readonly workspaces: WorkspaceRepository;
+  private readonly attachments = new AttachmentService();
 
   constructor(db: HarnessDb) {
     this.db = db;
@@ -287,12 +262,15 @@ export class AgentRuntime {
       }
       emit({ type: 'run_started', runId: run.id, conversationId, userMessageId: userMessage.id });
 
-      // 用户粘贴的图片落盘保存，供历史消息展示；当前轮同时按模型能力注入多模态上下文。
-      const storedImages = persistMessageImages(params.images ?? []);
-      if (storedImages.length > 0) {
+      // 附件在发送前已上传到本地附件目录；旧版内联图片仍在这里兼容落盘。
+      const storedAttachments = this.attachments.resolveForTurn(
+        params.attachments ?? [],
+        params.images ?? [],
+      );
+      if (storedAttachments.length > 0) {
         steps.push({
           type: 'attachments',
-          items: storedImages.map(({ dataUrl: _dataUrl, ...item }) => item),
+          items: storedAttachments.map((item) => item.meta),
         });
       }
 
@@ -348,7 +326,28 @@ export class AgentRuntime {
         apiKey: getModelSecret(model.id) ?? null,
       });
 
-      const extraContext = this.buildExtraContext(input, workspaceRoot, permissionMode, planMode);
+      const contextWindowTokens = conversation.contextWindowOverride ?? model.contextWindow;
+      const currentAttachmentContext = await buildAttachmentContext(
+        storedAttachments,
+        capabilities.includes('vision'),
+        Math.floor(contextWindowTokens * 0.55),
+      );
+      const previousAttachments = this.recentConversationAttachments(conversationId, userMessage.id);
+      const historyAttachmentContext = previousAttachments.length > 0
+        ? await buildAttachmentContext(
+            previousAttachments,
+            false,
+            Math.floor(contextWindowTokens * 0.2),
+            'history',
+          )
+        : '';
+      const extraContext = [
+        this.buildExtraContext(input, workspaceRoot, permissionMode, planMode),
+        historyAttachmentContext,
+        currentAttachmentContext,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
       const engineeringTask = shouldInjectEngineeringBaseline({
         agentId: agent.id,
         agentName: agent.name,
@@ -394,7 +393,10 @@ export class AgentRuntime {
 
       // 4. 工具循环
       const messages = [...assembled.messages];
-      if (storedImages.length > 0) {
+      const visionImages: ResolvedAttachment[] = capabilities.includes('vision')
+        ? storedAttachments.filter((item) => isVisionImageMime(item.meta.mime))
+        : [];
+      if (visionImages.length > 0) {
         let latestUserIndex = -1;
         for (let i = messages.length - 1; i >= 0; i -= 1) {
           if (messages[i]?.role === 'user') {
@@ -405,23 +407,16 @@ export class AgentRuntime {
         if (latestUserIndex >= 0) {
           const original = messages[latestUserIndex];
           const originalText = typeof original.content === 'string' ? original.content : input;
-          if (capabilities.includes('vision')) {
-            messages[latestUserIndex] = {
-              role: 'user',
-              content: [
-                { type: 'text', text: originalText },
-                ...storedImages.map((image) => ({
-                  type: 'image_url' as const,
-                  image_url: { url: image.dataUrl },
-                })),
-              ],
-            };
-          } else {
-            messages[latestUserIndex] = {
-              role: 'user',
-              content: `${originalText}\n\n[系统提示：用户附带了 ${storedImages.length} 张图片，但当前模型未声明视觉能力，无法查看图片内容。]`,
-            };
-          }
+          messages[latestUserIndex] = {
+            role: 'user',
+            content: [
+              { type: 'text', text: originalText },
+              ...visionImages.map((image) => ({
+                type: 'image_url' as const,
+                image_url: { url: this.attachments.toDataUrl(image) },
+              })),
+            ],
+          };
         }
       }
       const inputBudget = assembled.plan.inputBudget;
@@ -925,6 +920,38 @@ export class AgentRuntime {
       windowTokens: conversation.contextWindowOverride ?? model.contextWindow,
       maxOutputTokens: model.maxOutputTokens,
     });
+  }
+
+  /** 读取最近几条用户消息的附件，供后续追问继续引用；避免图片重复进入视觉输入。 */
+  private recentConversationAttachments(
+    conversationId: string,
+    currentUserMessageId: string,
+  ): ResolvedAttachment[] {
+    const userMessages = this.messages
+      .listByConversation(conversationId)
+      .filter((message) => message.role === 'user' && message.id !== currentUserMessageId && message.runId);
+    const recent: ResolvedAttachment[] = [];
+    const seen = new Set<string>();
+
+    for (let index = userMessages.length - 1; index >= 0 && recent.length < 6; index -= 1) {
+      const run = this.runs.findById(userMessages[index].runId!);
+      const step = run?.steps.find((item) => (item as { type?: string })?.type === 'attachments') as
+        | { items?: unknown }
+        | undefined;
+      if (!step || !Array.isArray(step.items)) continue;
+      const section: ResolvedAttachment[] = [];
+      for (const raw of step.items) {
+        if (recent.length + section.length >= 6) break;
+        const parsed = storedAttachmentSchema.safeParse(raw);
+        if (!parsed.success || seen.has(parsed.data.id)) continue;
+        const resolved = this.attachments.readDescriptor(parsed.data);
+        if (!resolved) continue;
+        seen.add(parsed.data.id);
+        section.push(resolved);
+      }
+      recent.unshift(...section);
+    }
+    return recent.slice(-6);
   }
 
   private approvalRuleKeys(toolName: string, conversationId: string, workspaceId: string | null): string[] {

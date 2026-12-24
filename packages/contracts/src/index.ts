@@ -166,10 +166,48 @@ export const messageImageSchema = z.object({
 });
 export type MessageImage = z.infer<typeof messageImageSchema>;
 
+const attachmentIdSchema = z.string().regex(/^attachment-[0-9a-f-]{36}$/i, {
+  message: '附件 ID 格式不正确',
+});
+const attachmentMimeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i, {
+    message: '附件 MIME 类型格式不正确',
+  });
+
+/** 已上传到本地网关的通用附件（图片、文档、压缩包及其他文件） */
+export const storedAttachmentSchema = z.object({
+  id: attachmentIdSchema,
+  name: z.string().trim().min(1).max(300),
+  mime: attachmentMimeSchema,
+  size: z.number().int().min(1).max(20_000_000),
+  url: z.string().min(1).max(500),
+});
+export type StoredAttachment = z.infer<typeof storedAttachmentSchema>;
+
+/** POST /api/attachments：前端读取本地/剪贴板文件后上传到本机网关 */
+export const attachmentUploadSchema = z.object({
+  name: z.string().trim().min(1).max(300),
+  mime: attachmentMimeSchema,
+  dataUrl: z
+    .string()
+    .min(20)
+    .max(30_000_000)
+    .refine((value) => /^data:[^,]{1,220};base64,[A-Za-z0-9+/=\r\n]+$/i.test(value), {
+      message: '附件内容必须是有效的 base64 data URL',
+    }),
+});
+export type AttachmentUploadInput = z.infer<typeof attachmentUploadSchema>;
+
 export const sendMessageSchema = z.object({
   input: z.string().min(1).max(100_000),
   /** 计划模式：只输出计划，不调用工具 */
   planMode: z.boolean().optional(),
+  /** 当前消息附带的通用附件（最多 8 个，每条消息总计不超过 40MB） */
+  attachments: z.array(storedAttachmentSchema).max(8).optional(),
   /** 当前消息附带的图片（最多 4 张；仅声明 vision 能力的模型会收到图片内容） */
   images: z.array(messageImageSchema).max(4).optional(),
 });
@@ -179,6 +217,7 @@ export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export const rerunMessageSchema = z.object({
   input: z.string().min(1).max(100_000).optional(),
   planMode: z.boolean().optional(),
+  attachments: z.array(storedAttachmentSchema).max(8).optional(),
   images: z.array(messageImageSchema).max(4).optional(),
 });
 export type RerunMessageInput = z.infer<typeof rerunMessageSchema>;

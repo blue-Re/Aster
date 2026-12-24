@@ -13,7 +13,8 @@
     "package:mac": "electron-builder --mac dmg zip",
     "package:mac:arm64": "electron-builder --mac dmg zip --arm64",
     "package:mac:x64": "electron-builder --mac dmg zip --x64",
-    "package:win": "electron-builder --win nsis --x64"
+    "package:win": "electron-builder --win nsis --x64",
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
     "cross-env": "10.1.0",

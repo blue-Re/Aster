@@ -4,6 +4,7 @@
 
 ### 新增
 
+- **对话通用附件与剪贴板粘贴**：输入框 `@` 菜单、回形针按钮、拖拽和粘贴均可添加任意文件（图片、文档、代码、压缩包等）；桌面端通过主进程读取 Finder / Explorer 复制的文件 URL，解决只复制到文件名或图片预览的问题。附件支持 8 个/条、单文件 20MB、总计 40MB，服务端落盘并按类型提取文本或作为视觉输入，历史消息可下载，后续追问会继续带入最近附件上下文。
 - **SSH 远程执行**：新增内置 `ssh_exec` 工具，复用系统 OpenSSH / `~/.ssh/config` / 私钥 / ssh-agent，非交互执行远端命令；支持端口、cwd 转义、连接/总超时、取消、stdout/stderr 截断与 spill、可读错误（认证 / DNS / 端口 / 主机密钥 / 超时）和只读 / 逐次确认 / 自动权限策略。
 - **Windows Computer Use 适配层**：`computer` 在 macOS 之外增加 Windows PowerShell + Win32 / System.Drawing 实现，覆盖 state / screenshot / list_apps / open_app / open_url / click / drag / scroll / type / key；普通桌面无需辅助功能授权，锁屏与 UAC 提权窗口明确受限。**当前为代码完成，真机验收留待 Windows 设备。**
 - **运行体检**：新增 `GET /api/diagnostics/overview` 与评测页“Harness 运行体检”，展示最近 14 天成功率、P50/P95、平均工具步骤、失败分类，以及模型 / 工具 / Computer Use / SSH / 规则 / 知识库 / 记忆能力状态。

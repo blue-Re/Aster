@@ -19,6 +19,16 @@ import { ModelPicker } from '../../components/model-picker';
 import { ProgressBar } from '../../components/progress';
 import { Select } from '../../components/select';
 import { FilesPanel, WorkspaceModal } from '../../components/workspace-panels';
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_COMPOSER_ATTACHMENTS,
+  MAX_TOTAL_ATTACHMENT_BYTES,
+  attachmentBadge,
+  inferAttachmentMime,
+  isImageAttachment,
+  isVisionImageAttachment,
+  readFileAsDataUrl,
+} from '../../lib/attachments';
 import { groupKnowledgeSources } from '../../lib/citations';
 import {
   BUILTIN_COMMANDS,
@@ -47,11 +57,11 @@ import type {
   KnowledgeBase,
   KnowledgeSource,
   MemoryEventItem,
-  MessageImage,
   Message,
   ReasoningEffort,
   Run,
   RunStep,
+  StoredAttachment,
   StoredMessageAttachment,
   StreamEvent,
   TodoItem,
@@ -98,7 +108,12 @@ type SubagentTaskSummary = {
 
 type LiveSubagent = { callId: string; tasks: SubagentTaskSummary[] };
 
-type ComposerImage = MessageImage & { id: string };
+type ComposerAttachment = StoredAttachment & {
+  clientId: string;
+  status: 'reading' | 'uploading' | 'ready';
+  progress?: number | null;
+  preview?: string;
+};
 
 type DisplayAttachment = {
   name: string;
@@ -110,7 +125,7 @@ type DisplayAttachment = {
 
 type LiveTurn = {
   input: string;
-  images?: ComposerImage[];
+  attachments?: DisplayAttachment[];
   runId?: string;
   text: string;
   tools: LiveToolCall[];
@@ -154,10 +169,6 @@ const REFERENCE_KIND_LABEL: Record<ComposerReferenceKind, TranslationKey> = {
   memory: 'chat.mention.kind.memory',
 };
 
-const MAX_COMPOSER_IMAGES = 4;
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
-
 function formatValue(value: unknown): string {
   if (typeof value === 'string') return value;
   try {
@@ -176,15 +187,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${Math.round(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(reader.error ?? new Error('read-failed'));
-    reader.readAsDataURL(file);
-  });
 }
 
 function formatContextPercentage(value: number, hasUsage = false): string {
@@ -1130,14 +1132,42 @@ function UserMessageContent({
         <div className="message-attachments">
           {attachments?.map((attachment, index) => {
             const src = attachment.preview ?? (attachment.url ? assetUrl(attachment.url) : '');
-            return (
-              <figure className="message-attachment" key={`${attachment.name}-${index}`} title={attachment.name}>
-                {src && <img src={src} alt={attachment.name} loading="lazy" />}
+            const href = attachment.url
+              ? `${assetUrl(attachment.url)}${attachment.url.includes('?') ? '&' : '?'}download=1`
+              : attachment.preview ?? '';
+            const image = isImageAttachment(attachment.mime);
+            const meta = `${attachmentBadge(attachment.mime, attachment.name)} · ${formatFileSize(attachment.size)}`;
+            const content = (
+              <>
+                {image && src ? (
+                  <img src={src} alt={attachment.name} loading="lazy" />
+                ) : (
+                  <span className="message-attachment-icon">
+                    <Icon name="file" size={20} />
+                  </span>
+                )}
                 <figcaption>
                   <span>{attachment.name}</span>
-                  <small>{formatFileSize(attachment.size)}</small>
+                  <small>{meta}</small>
                 </figcaption>
-              </figure>
+              </>
+            );
+            return (
+              href ? (
+                <a
+                  className="message-attachment"
+                  href={href}
+                  download={attachment.name}
+                  key={`${attachment.name}-${index}`}
+                  title={attachment.name}
+                >
+                  {content}
+                </a>
+              ) : (
+                <div className="message-attachment" key={`${attachment.name}-${index}`} title={attachment.name}>
+                  {content}
+                </div>
+              )
             );
           })}
         </div>
@@ -1499,7 +1529,7 @@ function LiveTurnView({
         <div className="user-bubble">
           <UserMessageContent
             source={live.input}
-            attachments={live.images}
+            attachments={live.attachments}
             referenceLabels={referenceLabels}
           />
         </div>
@@ -1645,8 +1675,8 @@ export function ChatPage() {
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [input, setInput] = useState('');
   const [composerReferences, setComposerReferences] = useState<ComposerReference[]>([]);
-  const [composerImages, setComposerImages] = useState<ComposerImage[]>([]);
-  const [readingImages, setReadingImages] = useState(false);
+  const [composerAttachments, setComposerAttachments] = useState<ComposerAttachment[]>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -1688,12 +1718,15 @@ export function ChatPage() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLFormElement>(null);
   const contextTriggerRef = useRef<HTMLButtonElement>(null);
   const contextPopoverRef = useRef<HTMLDivElement>(null);
   const mentionPopoverRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const activeIdRef = useRef<string | undefined>(activeId);
+  const composerSessionRef = useRef(0);
+  const removedAttachmentClientsRef = useRef(new Set<string>());
   const stickRef = useRef(true);
 
   const defaultAgent = useMemo(() => {
@@ -1733,6 +1766,10 @@ export function ChatPage() {
   const contextWindowOverride = conversation ? conversation.contextWindowOverride : draftContextWindow;
   const contextWindowTokens = contextWindowOverride ?? selectedModel?.contextWindow ?? 0;
   const visionSupported = Boolean(selectedModel?.capabilities?.includes('vision'));
+  const hasPendingAttachments = composerAttachments.some((item) => item.status !== 'ready');
+  const hasVisionImages = composerAttachments.some(
+    (item) => item.status === 'ready' && isVisionImageAttachment(item.mime),
+  );
 
   const referenceLabels = useMemo(() => {
     const labels = new Map<string, string>();
@@ -1841,7 +1878,10 @@ export function ChatPage() {
     const parsedDraft = parseComposerReferences(draft);
     setInput(parsedDraft.body);
     setComposerReferences(parsedDraft.references);
-    setComposerImages([]);
+    composerSessionRef.current += 1;
+    removedAttachmentClientsRef.current.clear();
+    setComposerAttachments([]);
+    setDraggingFiles(false);
     if (!activeId) {
       setDetail(null);
       stickRef.current = true;
@@ -1907,10 +1947,24 @@ export function ChatPage() {
         label: string;
         insert: string;
         hint: string;
-        kind: 'file' | 'kb' | 'conv' | 'memory';
+        kind: 'upload' | 'file' | 'kb' | 'conv' | 'memory';
       }>;
     }
     const keyword = mention.query.toLowerCase();
+    const uploadLabel = t('chat.mention.upload.label');
+    const uploadMatches =
+      !keyword ||
+      uploadLabel.toLowerCase().includes(keyword) ||
+      ['upload', 'attach', 'file', 'local'].some((term) => term.startsWith(keyword));
+    const uploads = uploadMatches
+      ? [{
+          key: 'upload-local',
+          label: uploadLabel,
+          insert: '',
+          hint: t('chat.mention.upload.hint'),
+          kind: 'upload' as const,
+        }]
+      : [];
     const files = workspaceFiles
       .filter((file) => file.toLowerCase().includes(keyword))
       .slice(0, 8)
@@ -1951,7 +2005,7 @@ export function ChatPage() {
             kind: 'memory' as const,
           }]
         : [];
-    return [...files, ...kbs, ...memoryHints, ...convs];
+    return [...uploads, ...files, ...kbs, ...memoryHints, ...convs];
   }, [mention, workspaceFiles, knowledgeBases, conversations, activeId, t]);
 
   useEffect(() => {
@@ -2063,6 +2117,15 @@ export function ChatPage() {
     };
   }, [contextOpen, updateContextPosition]);
 
+  const openAttachmentPicker = () => {
+    if (running) return;
+    if (composerAttachments.length >= MAX_COMPOSER_ATTACHMENTS) {
+      setError(t('chat.attachment.maxCount', { count: MAX_COMPOSER_ATTACHMENTS }));
+      return;
+    }
+    attachmentInputRef.current?.click();
+  };
+
   const insertMention = (candidate: (typeof mentionCandidates)[number]) => {
     if (!mention) return;
     const before = input.slice(0, mention.start);
@@ -2074,6 +2137,15 @@ export function ChatPage() {
       return;
     }
     const body = `${before}${after}`.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+/, '');
+    if (candidate.kind === 'upload') {
+      handleInput(body, composerReferences);
+      setMention(null);
+      window.setTimeout(() => {
+        openAttachmentPicker();
+        inputRef.current?.focus();
+      }, 0);
+      return;
+    }
     const reference = createComposerReference(candidate.insert.trim(), candidate.label);
     const nextReferences = composerReferences.some((item) => item.token === reference.token)
       ? composerReferences
@@ -2091,73 +2163,238 @@ export function ChatPage() {
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
-  const removeComposerImage = (id: string) => {
-    setComposerImages((current) => current.filter((image) => image.id !== id));
+  const removeComposerAttachment = (clientId: string) => {
+    const target = composerAttachments.find((item) => item.clientId === clientId);
+    if (!target) return;
+    removedAttachmentClientsRef.current.add(clientId);
+    setComposerAttachments((current) => current.filter((item) => item.clientId !== clientId));
+    if (target.status === 'ready' && target.id) {
+      void api.deleteAttachment(target.id).catch(() => undefined);
+    }
+    window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
-  const addComposerImages = async (files: File[]) => {
-    if (files.length === 0) return;
-    const available = MAX_COMPOSER_IMAGES - composerImages.length;
+  type IncomingAttachment = File | { name: string; mime: string; size: number; dataUrl: string };
+
+  const addComposerAttachments = async (inputs: IncomingAttachment[]) => {
+    if (inputs.length === 0) return;
+    const currentCount = composerAttachments.length;
+    const available = MAX_COMPOSER_ATTACHMENTS - currentCount;
     if (available <= 0) {
-      setError(t('chat.attachment.maxCount', { count: MAX_COMPOSER_IMAGES }));
+      setError(t('chat.attachment.maxCount', { count: MAX_COMPOSER_ATTACHMENTS }));
       return;
     }
-    if (files.length > available) {
-      setError(t('chat.attachment.maxCount', { count: MAX_COMPOSER_IMAGES }));
+
+    let remainingTotal = MAX_TOTAL_ATTACHMENT_BYTES -
+      composerAttachments.reduce((sum, item) => sum + item.size, 0);
+    let validationError = '';
+    const accepted: Array<{
+      source: IncomingAttachment;
+      name: string;
+      mime: string;
+      size: number;
+    }> = [];
+    for (const source of inputs) {
+      const isFile = source instanceof File;
+      const size = isFile ? source.size : source.size;
+      const rawName = isFile ? source.name : source.name;
+      const name = rawName.trim() || t('chat.attachment.pastedName');
+      const mime = inferAttachmentMime(name, isFile ? source.type : source.mime);
+      if (size <= 0) {
+        validationError = t('chat.attachment.empty', { name });
+        continue;
+      }
+      if (size > MAX_ATTACHMENT_BYTES) {
+        validationError = t('chat.attachment.tooLarge', { name });
+        continue;
+      }
+      if (size > remainingTotal) {
+        validationError = t('chat.attachment.totalTooLarge', {
+          count: Math.round(MAX_TOTAL_ATTACHMENT_BYTES / 1_000_000),
+        });
+        continue;
+      }
+      if (accepted.length >= available) {
+        validationError = t('chat.attachment.maxCount', { count: MAX_COMPOSER_ATTACHMENTS });
+        break;
+      }
+      remainingTotal -= size;
+      accepted.push({ source, name, mime, size });
     }
-    const candidates = files.slice(0, available);
-    setReadingImages(true);
-    setError('');
-    const added: ComposerImage[] = [];
-    for (const file of candidates) {
-      if (!SUPPORTED_IMAGE_MIMES.has(file.type)) {
-        setError(t('chat.attachment.unsupported'));
-        continue;
-      }
-      if (file.size > MAX_IMAGE_BYTES) {
-        setError(t('chat.attachment.tooLarge', { name: file.name || t('chat.attachment.pastedName') }));
-        continue;
-      }
+    if (accepted.length === 0) {
+      if (validationError) setError(validationError);
+      return;
+    }
+
+    setError(validationError);
+    const session = composerSessionRef.current;
+    const stamp = Date.now();
+    const pending: ComposerAttachment[] = accepted.map(({ source, name, mime, size }, index) => {
+      const preview = !(source instanceof File) && isImageAttachment(mime) ? source.dataUrl : undefined;
+      return {
+        clientId: `att_${stamp}_${index}_${Math.random().toString(36).slice(2, 8)}`,
+        id: '',
+        name,
+        mime,
+        size,
+        url: '',
+        status: 'reading',
+        progress: null,
+        preview,
+      };
+    });
+    setComposerAttachments((current) => [...current, ...pending].slice(0, MAX_COMPOSER_ATTACHMENTS));
+
+    for (let index = 0; index < accepted.length; index += 1) {
+      const item = accepted[index];
+      const clientId = pending[index].clientId;
+      const removed = () => removedAttachmentClientsRef.current.has(clientId) || composerSessionRef.current !== session;
       try {
-        const dataUrl = await readFileAsDataUrl(file);
-        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,/i.exec(dataUrl);
-        const mime = (match?.[1]?.toLowerCase() ?? file.type) as MessageImage['mime'];
-        if (!SUPPORTED_IMAGE_MIMES.has(mime)) {
-          setError(t('chat.attachment.unsupported'));
+        const rawDataUrl = !(item.source instanceof File) && item.source.dataUrl
+          ? item.source.dataUrl
+          : await readFileAsDataUrl(item.source as File);
+        if (removed()) continue;
+        const comma = rawDataUrl.indexOf(',');
+        if (comma < 0) throw new Error(t('chat.attachment.readFailed', { name: item.name }));
+        const headerMime = /^data:([^;,]+)/i.exec(rawDataUrl)?.[1];
+        const mime = inferAttachmentMime(item.name, item.mime === 'application/octet-stream' ? headerMime : item.mime);
+        const dataUrl = `data:${mime};base64,${rawDataUrl.slice(comma + 1)}`;
+        const preview = isImageAttachment(mime) ? dataUrl : undefined;
+        setComposerAttachments((current) =>
+          current.map((entry) =>
+            entry.clientId === clientId
+              ? { ...entry, mime, status: 'uploading', progress: 0, preview }
+              : entry,
+          ),
+        );
+        const uploaded = await api.uploadAttachment(
+          { name: item.name, mime, dataUrl },
+          (progress) => {
+            if (removed()) return;
+            setComposerAttachments((current) =>
+              current.map((entry) =>
+                entry.clientId === clientId ? { ...entry, progress: progress.percent } : entry,
+              ),
+            );
+          },
+        );
+        if (removed()) {
+          void api.deleteAttachment(uploaded.id).catch(() => undefined);
           continue;
         }
-        added.push({
-          id: `img_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-          name: file.name || t('chat.attachment.pastedName'),
-          mime,
-          size: file.size,
-          dataUrl,
-        });
-      } catch {
-        setError(t('chat.attachment.readFailed'));
+        setComposerAttachments((current) =>
+          current.map((entry) =>
+            entry.clientId === clientId
+              ? { ...uploaded, clientId, status: 'ready', progress: 100, preview }
+              : entry,
+          ),
+        );
+      } catch (reason: any) {
+        setComposerAttachments((current) => current.filter((entry) => entry.clientId !== clientId));
+        if (!removed()) {
+          const error = reason?.message ?? t('chat.attachment.readFailed', { name: item.name });
+          setError(t('chat.attachment.uploadFailed', { name: item.name, error }));
+        }
+      } finally {
+        removedAttachmentClientsRef.current.delete(clientId);
       }
     }
-    if (added.length > 0) {
-      setComposerImages((current) => [...current, ...added].slice(0, MAX_COMPOSER_IMAGES));
+  };
+
+  const insertPastedText = (text: string, start: number, end: number) => {
+    if (!text) return;
+    const current = inputRef.current?.value ?? input;
+    const safeStart = Math.max(0, Math.min(start, current.length));
+    const safeEnd = Math.max(safeStart, Math.min(end, current.length));
+    const next = `${current.slice(0, safeStart)}${text}${current.slice(safeEnd)}`;
+    handleInput(next);
+    window.setTimeout(() => {
+      const textarea = inputRef.current;
+      if (!textarea) return;
+      const caret = safeStart + text.length;
+      textarea.focus();
+      textarea.setSelectionRange(caret, caret);
+    }, 0);
+  };
+
+  const addFromDesktopClipboard = async (
+    fallbackFiles: File[],
+    fallbackText: string,
+    selectionStart: number,
+    selectionEnd: number,
+  ) => {
+    const readDesktop = window.desktopRuntime?.readClipboardAttachments;
+    if (!readDesktop) {
+      if (fallbackFiles.length > 0) await addComposerAttachments(fallbackFiles);
+      else insertPastedText(fallbackText, selectionStart, selectionEnd);
+      return;
     }
-    setReadingImages(false);
+    try {
+      const result = await readDesktop();
+      if (result.files.length > 0) {
+        await addComposerAttachments(result.files);
+      } else if (fallbackFiles.length > 0) {
+        await addComposerAttachments(fallbackFiles);
+      } else {
+        insertPastedText(fallbackText, selectionStart, selectionEnd);
+      }
+      if (result.skipped.length > 0) {
+        setError(t('chat.attachment.clipboardSkipped', { count: result.skipped.length }));
+      }
+    } catch {
+      if (fallbackFiles.length > 0) {
+        await addComposerAttachments(fallbackFiles);
+      } else if (fallbackText) {
+        insertPastedText(fallbackText, selectionStart, selectionEnd);
+      } else {
+        setError(t('chat.attachment.clipboardFailed'));
+      }
+    }
+  };
+
+  const collectClipboardFiles = (data: DataTransfer): File[] => {
+    const files: File[] = [];
+    const seen = new Set<string>();
+    const push = (file: File | null) => {
+      if (!file) return;
+      const key = `${file.name}:${file.size}:${file.lastModified}:${file.type}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      files.push(file);
+    };
+    for (const file of Array.from(data.files ?? [])) push(file);
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.kind === 'file') push(item.getAsFile());
+    }
+    return files;
   };
 
   const handleComposerPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(event.clipboardData.items)
-      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-      .map((item) => item.getAsFile())
-      .filter((file): file is File => Boolean(file));
-    if (files.length === 0) return;
-    event.preventDefault();
-    void addComposerImages(files);
+    const files = collectClipboardFiles(event.clipboardData);
+    const text = event.clipboardData.getData('text/plain');
+    const selectionStart = event.currentTarget.selectionStart ?? input.length;
+    const selectionEnd = event.currentTarget.selectionEnd ?? selectionStart;
+
+    // Electron 桌面端：系统“复制文件”在 paste 事件里有时只表现为文本。统一询问主进程剪贴板，
+    // 有文件时添加附件；否则把纯文本插回当前光标位置，保持普通文本粘贴行为。
+    if (window.desktopRuntime?.readClipboardAttachments) {
+      event.preventDefault();
+      void addFromDesktopClipboard(files, text, selectionStart, selectionEnd);
+      return;
+    }
+
+    if (files.length > 0) {
+      event.preventDefault();
+      void addComposerAttachments(files);
+    }
   };
 
   const handleComposerDrop = (event: DragEvent<HTMLFormElement>) => {
-    const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
+    const files = Array.from(event.dataTransfer.files ?? []);
+    setDraggingFiles(false);
     if (files.length === 0) return;
     event.preventDefault();
-    void addComposerImages(files);
+    void addComposerAttachments(files);
   };
 
   // ---- 斜杠命令：输入 / 时弹出候选（内置 6 个 + 用户 / 项目自定义命令） ----
@@ -2524,7 +2761,7 @@ export function ChatPage() {
     conversationId: string,
     text: string,
     invoke: (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => Promise<void>,
-    images: ComposerImage[] = [],
+    attachments: DisplayAttachment[] = [],
   ): Promise<void> => {
     setError('');
     setRunning(true);
@@ -2532,7 +2769,7 @@ export function ChatPage() {
     stickRef.current = true;
     setLive({
       input: text,
-      images,
+      attachments,
       text: '',
       tools: [],
       subagents: [],
@@ -2575,7 +2812,7 @@ export function ChatPage() {
 
   const submitText = async (
     text: string,
-    options: { planMode?: boolean; images?: ComposerImage[]; clearComposer?: boolean } = {},
+    options: { planMode?: boolean; attachments?: ComposerAttachment[]; clearComposer?: boolean } = {},
   ) => {
     if (running || !text.trim()) return;
     const content = text.trim();
@@ -2616,11 +2853,20 @@ export function ChatPage() {
 
     const conversationIdForRun = conversationId;
     const usePlanMode = Boolean(options.planMode);
-    const images = options.images ?? [];
+    const attachments = options.attachments ?? [];
+    const serializedAttachments: StoredAttachment[] = attachments.map(({ id, name, mime, size, url }) => ({
+      id,
+      name,
+      mime,
+      size,
+      url,
+    }));
     setPlanMode(false);
     if (options.clearComposer) {
       setComposerReferences([]);
-      setComposerImages([]);
+      composerSessionRef.current += 1;
+      removedAttachmentClientsRef.current.clear();
+      setComposerAttachments([]);
       handleInput('', []);
     } else {
       handleInput('');
@@ -2628,9 +2874,9 @@ export function ChatPage() {
     await runStream(conversationIdForRun, content, (onEvent, signal) =>
       streamMessage(conversationIdForRun, content, onEvent, signal, {
         planMode: usePlanMode,
-        images: images.map(({ id: _id, ...image }) => image),
+        attachments: serializedAttachments,
       }),
-      images,
+      attachments,
     );
   };
 
@@ -2791,17 +3037,17 @@ export function ChatPage() {
 
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (running || readingImages) return;
-    const hasAttachments = composerReferences.length > 0 || composerImages.length > 0;
+    if (running || hasPendingAttachments) return;
+    const hasAttachments = composerReferences.length > 0 || composerAttachments.length > 0;
     const content = composeInputWithReferences(input, composerReferences).trim();
-    const text = content || (composerImages.length > 0 ? t('chat.imageOnlyPrompt') : '');
+    const text = content || (composerAttachments.length > 0 ? t('chat.imageOnlyPrompt') : '');
     if (!text) return;
     const parsed = !hasAttachments ? parseSlashInput(input) : null;
     if (parsed) {
       await runSlashCommand(parsed.name, parsed.args);
       return;
     }
-    await submitText(text, { planMode, images: composerImages, clearComposer: true });
+    await submitText(text, { planMode, attachments: composerAttachments, clearComposer: true });
   };
 
   /** 重新生成 / 编辑后重发 / 失败重试：重跑某条用户消息之后的回复 */
@@ -2822,8 +3068,9 @@ export function ChatPage() {
         nextInput !== undefined ? nextInput : undefined,
         onEvent,
         signal,
-        { planMode: usePlanMode },
+        { planMode: usePlanMode, attachments: target.attachments },
       ),
+      target.attachments,
     );
   };
 
@@ -3440,15 +3687,34 @@ export function ChatPage() {
           </div>
         )}
         <form
-          className={`composer${composerReferences.length > 0 || composerImages.length > 0 || readingImages ? ' has-attachments' : ''}`}
+          className={`composer${composerReferences.length > 0 || composerAttachments.length > 0 ? ' has-attachments' : ''}${draggingFiles ? ' dragging' : ''}`}
           ref={composerRef}
           onSubmit={send}
           onDragOver={(event) => {
-            if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+            setDraggingFiles(true);
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false);
           }}
           onDrop={handleComposerDrop}
         >
-          {(composerReferences.length > 0 || composerImages.length > 0 || readingImages) && (
+          <input
+            ref={attachmentInputRef}
+            className="composer-file-input"
+            type="file"
+            multiple
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              if (files.length > 0) void addComposerAttachments(files);
+            }}
+          />
+          {(composerReferences.length > 0 || composerAttachments.length > 0) && (
             <div className="composer-attachments">
               {composerReferences.map((reference) => {
                 const label = referenceLabels.get(reference.token) ?? reference.label;
@@ -3477,37 +3743,46 @@ export function ChatPage() {
                   </div>
                 );
               })}
-              {composerImages.map((image) => (
-                <div className="composer-image-card" key={image.id} title={image.name}>
-                  <img className="composer-image-thumb" src={image.dataUrl} alt={image.name} />
-                  <span className="composer-image-copy">
-                    <span className="composer-image-name">{image.name}</span>
-                    <span className="composer-image-meta">
-                      {image.mime.replace('image/', '').toUpperCase()} · {formatFileSize(image.size)}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className="composer-chip-remove"
-                    onClick={() => removeComposerImage(image.id)}
-                    title={t('chat.attachment.remove', { name: image.name })}
-                    aria-label={t('chat.attachment.remove', { name: image.name })}
+              {composerAttachments.map((attachment) => {
+                const image = isImageAttachment(attachment.mime);
+                const ready = attachment.status === 'ready';
+                const meta = ready
+                  ? `${attachmentBadge(attachment.mime, attachment.name)} · ${formatFileSize(attachment.size)}`
+                  : attachment.status === 'uploading' && attachment.progress !== null && attachment.progress !== undefined
+                    ? `${t('chat.attachment.pending')} ${Math.round(attachment.progress)}%`
+                    : t('chat.attachment.pending');
+                return (
+                  <div
+                    className={`composer-image-card${ready ? '' : ' is-pending'}`}
+                    key={attachment.clientId}
+                    title={attachment.name}
                   >
-                    <Icon name="close" size={10} />
-                  </button>
-                </div>
-              ))}
-              {readingImages && (
-                <div className="composer-image-reading">
-                  <span className="thinking-dot" />
-                  <span className="thinking-dot" />
-                  <span className="thinking-dot" />
-                  <span>{t('chat.attachment.pending')}</span>
-                </div>
-              )}
+                    {image && attachment.preview ? (
+                      <img className="composer-image-thumb" src={attachment.preview} alt={attachment.name} />
+                    ) : (
+                      <span className="composer-file-icon">
+                        <Icon name={image ? 'image' : 'file'} size={17} />
+                      </span>
+                    )}
+                    <span className="composer-image-copy">
+                      <span className="composer-image-name">{attachment.name}</span>
+                      <span className="composer-image-meta">{meta}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="composer-chip-remove"
+                      onClick={() => removeComposerAttachment(attachment.clientId)}
+                      title={t('chat.attachment.remove', { name: attachment.name })}
+                      aria-label={t('chat.attachment.remove', { name: attachment.name })}
+                    >
+                      <Icon name="close" size={10} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
-          {composerImages.length > 0 && !visionSupported && (
+          {hasVisionImages && !visionSupported && (
             <div className="composer-attachment-warning">{t('chat.attachment.visionWarning')}</div>
           )}
           <textarea
@@ -3523,6 +3798,16 @@ export function ChatPage() {
           />
           <div className="composer-bar">
             <div className="composer-tools">
+              <button
+                type="button"
+                className="composer-attach-btn"
+                onClick={openAttachmentPicker}
+                disabled={running || composerAttachments.length >= MAX_COMPOSER_ATTACHMENTS}
+                title={t('chat.composer.attach')}
+                aria-label={t('chat.composer.attach')}
+              >
+                <Icon name="paperclip" size={15} />
+              </button>
               <ModelPicker
                 models={models}
                 value={selectedModelId}
@@ -3610,8 +3895,8 @@ export function ChatPage() {
                   type="submit"
                   disabled={
                     running ||
-                    readingImages ||
-                    (!input.trim() && composerReferences.length === 0 && composerImages.length === 0)
+                    hasPendingAttachments ||
+                    (!input.trim() && composerReferences.length === 0 && composerAttachments.length === 0)
                   }
                   title={t('chat.send')}
                 >

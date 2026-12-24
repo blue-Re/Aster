@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktopRuntime', {
   listSecrets: () => ipcRenderer.invoke('harness:secrets:list'),
   openPath: (targetPath) => ipcRenderer.invoke('harness:open-path', targetPath),
   openExternal: (url) => ipcRenderer.invoke('harness:open-external', url),
+  // 读取系统剪贴板里的文件路径或图片字节（Finder / Explorer 复制文件时粘贴用）
+  readClipboardAttachments: () => ipcRenderer.invoke('harness:clipboard:attachments'),
   // 自动更新（electron-updater；仅打包安装版可用）
   updater: {
     getState: () => ipcRenderer.invoke('harness:update:state'),

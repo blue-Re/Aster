@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, shell, utilityProcess, safeStorage, ipcMain } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, shell, utilityProcess, safeStorage, ipcMain } from 'electron';
 import electronUpdater from 'electron-updater';
 import { appendFileSync, chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
 import { desktopLanguage, dt, initDesktopI18n, setDesktopLanguage } from './i18n.mjs';
+import { extractClipboardAttachments } from './clipboard-files.mjs';
 
 const { autoUpdater } = electronUpdater;
 
@@ -170,6 +171,17 @@ function registerSecretIpc() {
     if (!value) return { ok: false, error: dt('desktop.path.empty') };
     const error = await shell.openPath(value);
     return error ? { ok: false, error } : { ok: true };
+  });
+}
+
+function registerClipboardIpc() {
+  ipcMain.handle('harness:clipboard:attachments', async () => {
+    try {
+      const items = await clipboard.read();
+      return await extractClipboardAttachments(items);
+    } catch {
+      return { files: [], skipped: [] };
+    }
   });
 }
 
@@ -557,6 +569,7 @@ app.whenReady().then(async () => {
   await initDesktopI18n(app.getLocale());
   registerLanguageIpc();
   registerSecretIpc();
+  registerClipboardIpc();
   registerUpdaterIpc();
   registerDiagnosticsIpc();
   configureUpdater();

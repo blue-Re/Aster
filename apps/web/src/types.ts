@@ -5,6 +5,7 @@ import type {
   MemoryEventItem,
   MemoryKind,
   ReasoningEffort,
+  StoredAttachment,
   StreamEvent,
   UsageInfo,
 } from '@agent-harness/contracts';
@@ -16,8 +17,24 @@ export type {
   MemoryEventItem,
   MemoryKind,
   ReasoningEffort,
+  StoredAttachment,
   StreamEvent,
   UsageInfo,
+};
+
+export type DesktopClipboardFile = {
+  name: string;
+  mime: string;
+  size: number;
+  dataUrl: string;
+};
+
+export type DesktopClipboardReadResult = {
+  files: DesktopClipboardFile[];
+  skipped: Array<{
+    name?: string;
+    reason: 'directory' | 'too-large' | 'empty' | 'unreadable' | 'max-count';
+  }>;
 };
 
 declare global {
@@ -33,6 +50,7 @@ declare global {
       listSecrets?: () => Promise<string[]>;
       openPath?: (targetPath: string) => Promise<unknown>;
       openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
+      readClipboardAttachments?: () => Promise<DesktopClipboardReadResult>;
       updater?: {
         getState: () => Promise<UpdateState>;
         check: () => Promise<UpdateState>;
@@ -245,13 +263,7 @@ export type KnowledgeHit = {
   mode?: 'bm25' | 'hybrid';
 };
 
-export type StoredMessageAttachment = {
-  id: string;
-  name: string;
-  mime: string;
-  size: number;
-  url: string;
-};
+export type StoredMessageAttachment = StoredAttachment;
 
 export type KnowledgeEmbeddingStatus = {
   configured: boolean;

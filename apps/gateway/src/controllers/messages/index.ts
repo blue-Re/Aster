@@ -1,12 +1,34 @@
 import type { Context } from 'koa';
-import { rerunMessageSchema, sendMessageSchema } from '@agent-harness/contracts';
+import {
+  rerunMessageSchema,
+  sendMessageSchema,
+  storedAttachmentSchema,
+  type StoredAttachment,
+} from '@agent-harness/contracts';
 import { getDb } from '../../db.js';
 import { ConversationRepository } from '../../repositories/conversations.js';
 import { MessageRepository } from '../../repositories/messages.js';
+import { RunRepository } from '../../repositories/runs.js';
 import { AgentRuntime } from '../../services/agent-run/runtime.js';
+import { AttachmentService } from '../../services/attachments/index.js';
 import { errorMessage } from '../../runtime/errors.js';
 import { logger } from '../../runtime/logger/index.js';
 import { createSseWriter } from '../../runtime/sse.js';
+
+function attachmentsFromRun(db: ReturnType<typeof getDb>, runId: string | null): StoredAttachment[] | undefined {
+  if (!runId) return undefined;
+  const run = new RunRepository(db).findById(runId);
+  const step = run?.steps.find((item) => (item as { type?: string })?.type === 'attachments') as
+    | { items?: unknown }
+    | undefined;
+  if (!step || !Array.isArray(step.items)) return undefined;
+  const items: StoredAttachment[] = [];
+  for (const raw of step.items) {
+    const parsed = storedAttachmentSchema.safeParse(raw);
+    if (parsed.success) items.push(parsed.data);
+  }
+  return items.length > 0 ? items : undefined;
+}
 
 /**
  * POST /api/conversations/:id/messages
@@ -22,6 +44,11 @@ export class MessageController {
     // SSE 开始后无法再改状态码，所以前置校验放在这里
     const conversation = new ConversationRepository(db).findById(conversationId);
     if (!conversation) ctx.throw(404, '会话不存在');
+    try {
+      new AttachmentService().assertDescriptorsAvailable(parsed.data.attachments ?? []);
+    } catch (error) {
+      ctx.throw(400, errorMessage(error));
+    }
 
     const writer = createSseWriter(ctx);
     const abort = new AbortController();
@@ -33,6 +60,7 @@ export class MessageController {
         conversationId,
         input: parsed.data.input,
         planMode: parsed.data.planMode,
+        attachments: parsed.data.attachments,
         images: parsed.data.images,
         emit: (event) => writer.send(event as { type: string } & Record<string, unknown>),
         signal: abort.signal,
@@ -68,6 +96,12 @@ export class MessageController {
 
     const input = (parsed.data.input ?? message.content).trim();
     if (!input) ctx.throw(400, '消息内容不能为空');
+    const attachments = parsed.data.attachments ?? attachmentsFromRun(db, message.runId);
+    try {
+      new AttachmentService().assertDescriptorsAvailable(attachments ?? []);
+    } catch (error) {
+      ctx.throw(400, errorMessage(error));
+    }
     if (input !== message.content) messages.updateContent(messageId, input);
     messages.deleteAfter(conversationId, message.seq);
 
@@ -81,6 +115,7 @@ export class MessageController {
         conversationId,
         input,
         planMode: parsed.data.planMode,
+        attachments,
         images: parsed.data.images,
         reuseUserMessageId: messageId,
         emit: (event) => writer.send(event as { type: string } & Record<string, unknown>),
