@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { api, type UploadProgress } from '../../api';
 import { Icon } from '../../components/icons';
 import { ProgressBar } from '../../components/progress';
@@ -1093,41 +1093,30 @@ function MemoryPanel() {
   );
 }
 
-export function LibraryPage() {
+function ResourcePage({ section }: { section: 'knowledge' | 'memory' }) {
   const { t } = useI18n();
-  const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'memory' ? 'memory' : 'knowledge';
+  const knowledge = section === 'knowledge';
   return (
     <div className="page">
       <div className="page-inner">
         <header className="page-header">
           <div>
-            <h1 className="page-title">{t('library.title')}</h1>
-            <p className="page-desc">{t('library.desc')}</p>
+            <h1 className="page-title">{knowledge ? t('nav.knowledge') : t('nav.memory')}</h1>
+            <p className="page-desc">
+              {knowledge ? t('knowledge.pageDesc') : t('memory.pageDesc')}
+            </p>
           </div>
         </header>
-        <div className="tabs" role="tablist">
-          <button
-            className={`tab ${tab === 'knowledge' ? 'active' : ''}`}
-            role="tab"
-            aria-selected={tab === 'knowledge'}
-            onClick={() => setParams({ tab: 'knowledge' }, { replace: true })}
-          >
-            <Icon name="library" size={14} />
-            {t('nav.knowledge')}
-          </button>
-          <button
-            className={`tab ${tab === 'memory' ? 'active' : ''}`}
-            role="tab"
-            aria-selected={tab === 'memory'}
-            onClick={() => setParams({ tab: 'memory' }, { replace: true })}
-          >
-            <Icon name="brain" size={14} />
-            {t('nav.memory')}
-          </button>
-        </div>
-        {tab === 'memory' ? <MemoryPanel /> : <KnowledgePanel />}
+        {knowledge ? <KnowledgePanel /> : <MemoryPanel />}
       </div>
     </div>
   );
+}
+
+export function KnowledgePage() {
+  return <ResourcePage section="knowledge" />;
+}
+
+export function MemoryPage() {
+  return <ResourcePage section="memory" />;
 }

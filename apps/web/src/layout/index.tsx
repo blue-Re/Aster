@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { BrandMark } from '../components/brand-mark';
 import { CommandPalette, type PaletteAction } from '../components/command-palette';
@@ -66,10 +66,6 @@ export function AppLayout() {
 
   const match = location.pathname.match(/^\/chat\/([^/]+)/);
   const activeId = match?.[1] ?? '';
-  const libraryTab =
-    location.pathname === '/library' ? new URLSearchParams(location.search).get('tab') ?? 'knowledge' : '';
-  const knowledgeActive = location.pathname === '/library' && libraryTab !== 'memory';
-  const memoryActive = location.pathname === '/library' && libraryTab === 'memory';
 
   // 搜索：标题 + 消息内容（走网关 SQLite LIKE 查询）
   useEffect(() => {
@@ -215,8 +211,8 @@ export function AppLayout() {
     { id: 'new-chat', label: t('nav.newChat'), hint: '⌘⇧O', run: openNewChat },
     { id: 'focus-input', label: t('nav.focusComposer'), run: focusComposer },
     { id: 'search', label: t('nav.searchLabel'), run: focusSearch },
-    { id: 'knowledge', label: t('nav.knowledge'), run: () => navigate('/library?tab=knowledge') },
-    { id: 'memory', label: t('nav.memory'), run: () => navigate('/library?tab=memory') },
+    { id: 'knowledge', label: t('nav.knowledge'), run: () => navigate('/knowledge') },
+    { id: 'memory', label: t('nav.memory'), run: () => navigate('/memory') },
     { id: 'settings', label: t('nav.openSettings'), run: () => navigate('/settings') },
     { id: 'models', label: t('nav.settingsModels'), run: () => navigate('/settings?tab=models') },
     { id: 'agents', label: t('nav.settingsAgents'), run: () => navigate('/settings?tab=agents') },
@@ -348,30 +344,21 @@ export function AppLayout() {
         </div>
 
         <nav className="sidebar-footer">
-          <Link
-            to="/library?tab=knowledge"
-            className={`side-link ${knowledgeActive ? 'active' : ''}`}
-            aria-current={knowledgeActive ? 'page' : undefined}
+          <NavLink
+            to="/knowledge"
+            className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
           >
             <Icon name="library" size={16} />
             <span>{t('nav.knowledge')}</span>
-          </Link>
-          <Link
-            to="/library?tab=memory"
-            className={`side-link ${memoryActive ? 'active' : ''}`}
-            aria-current={memoryActive ? 'page' : undefined}
+          </NavLink>
+          <NavLink
+            to="/memory"
+            className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
           >
             <Icon name="brain" size={16} />
             <span>{t('nav.memory')}</span>
-          </Link>
-          <div className="sidebar-footer-sep" aria-hidden="true" />
-          <NavLink
-            to="/evals"
-            className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
-          >
-            <Icon name="beaker" size={16} />
-            <span>{t('nav.evals')}</span>
           </NavLink>
+          <div className="sidebar-footer-sep" aria-hidden="true" />
           <NavLink
             to="/settings"
             className={({ isActive }) => `side-link ${isActive ? 'active' : ''}`}
