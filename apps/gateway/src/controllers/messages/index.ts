@@ -33,6 +33,7 @@ export class MessageController {
         conversationId,
         input: parsed.data.input,
         planMode: parsed.data.planMode,
+        images: parsed.data.images,
         emit: (event) => writer.send(event as { type: string } & Record<string, unknown>),
         signal: abort.signal,
       });
@@ -80,6 +81,7 @@ export class MessageController {
         conversationId,
         input,
         planMode: parsed.data.planMode,
+        images: parsed.data.images,
         reuseUserMessageId: messageId,
         emit: (event) => writer.send(event as { type: string } & Record<string, unknown>),
         signal: abort.signal,

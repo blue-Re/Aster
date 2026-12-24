@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api } from '../../api';
+import { api, type UploadProgress } from '../../api';
 import { Icon } from '../../components/icons';
+import { ProgressBar } from '../../components/progress';
 import { Select } from '../../components/select';
 import { localeFor, useI18n, type TranslationKey } from '../../lib/i18n';
 import { useAppData } from '../../state/app';
@@ -29,6 +30,17 @@ const KIND_OPTIONS: MemoryKind[] = ['preference', 'identity', 'work_context', 'i
 
 type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
 
+type UploadTaskPhase = 'queued' | 'reading' | 'uploading' | 'processing' | 'done' | 'error';
+
+type UploadTask = {
+  id: string;
+  name: string;
+  size: number;
+  progress: number | null;
+  phase: UploadTaskPhase;
+  error?: string;
+};
+
 function kindLabel(kind: string, t: Translate): string {
   const key = KIND_LABEL_KEYS[kind];
   return key ? t(key) : kind;
@@ -38,6 +50,31 @@ function sourceLabel(item: MemoryItem, t: Translate): string {
   if (item.source === 'conversation') return t('memory.source.conversation');
   if (item.source === 'manual') return t('memory.source.manual');
   return item.source;
+}
+
+function uploadTaskStatus(task: UploadTask, t: Translate): string {
+  if (task.phase === 'queued') return t('knowledge.uploadPhase.queued');
+  if (task.phase === 'reading') return t('knowledge.uploadPhase.reading');
+  if (task.phase === 'uploading') {
+    return task.progress === null
+      ? t('knowledge.uploadPhase.uploading')
+      : `${t('knowledge.uploadPhase.uploading')} ${Math.round(task.progress)}%`;
+  }
+  if (task.phase === 'processing') return t('knowledge.uploadPhase.processing');
+  if (task.phase === 'done') return t('knowledge.uploadPhase.done');
+  return t('knowledge.uploadPhase.error');
+}
+
+function readFileWithProgress(file: File, onProgress: (percent: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('read-failed'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function KnowledgePanel() {
@@ -56,6 +93,7 @@ function KnowledgePanel() {
   const [results, setResults] = useState<KnowledgeHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [embedding, setEmbedding] = useState<KnowledgeEmbeddingStatus | null>(null);
   const [embeddingModels, setEmbeddingModels] = useState<Model[]>([]);
   const [weight, setWeight] = useState(0.5);
@@ -165,27 +203,53 @@ function KnowledgePanel() {
     }
     const list = Array.from(files);
     if (list.length === 0) return;
+    const baseId = selected;
+    const stamp = Date.now();
+    const tasks: UploadTask[] = list.map((file, index) => ({
+      id: `upload_${stamp}_${index}`,
+      name: file.name,
+      size: file.size,
+      progress: 0,
+      phase: index === 0 ? 'reading' : 'queued',
+    }));
+    const updateTask = (id: string, patch: Partial<UploadTask>) => {
+      setUploadTasks((current) =>
+        current.map((task) => (task.id === id ? { ...task, ...patch } : task)),
+      );
+    };
+    setUploadTasks(tasks);
     setUploading(true);
     setError('');
     let imported = 0;
-    for (const file of list) {
+    for (let index = 0; index < list.length; index += 1) {
+      const file = list[index];
+      const task = tasks[index];
+      updateTask(task.id, { progress: 0, phase: 'reading' });
       try {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(file);
+        const dataUrl = await readFileWithProgress(file, (ratio) => {
+          updateTask(task.id, { progress: Math.round(ratio * 8), phase: 'reading' });
         });
         const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-        await api.uploadKnowledgeDocument(selected, file.name, base64);
+        updateTask(task.id, { progress: 8, phase: 'uploading' });
+        await api.uploadKnowledgeDocument(baseId, file.name, base64, (progress: UploadProgress) => {
+          if (progress.phase === 'processing') {
+            updateTask(task.id, { progress: 95, phase: 'processing' });
+            return;
+          }
+          const percent = progress.percent === null ? 8 : 8 + Math.round(progress.percent * 0.87);
+          updateTask(task.id, { progress: percent, phase: 'uploading' });
+        });
+        updateTask(task.id, { progress: 100, phase: 'done' });
         imported += 1;
       } catch (reason: any) {
-        setError(reason?.message ?? t('knowledge.importFileFailed', { name: file.name }));
+        const message = reason?.message ?? t('knowledge.importFileFailed', { name: file.name });
+        updateTask(task.id, { progress: 100, phase: 'error', error: message });
+        setError(message);
       }
     }
     setUploading(false);
     if (imported > 0) {
-      await loadDocuments(selected);
+      await loadDocuments(baseId);
       await loadBases();
     }
   };
@@ -256,6 +320,22 @@ function KnowledgePanel() {
   };
 
   const selectedBase = bases.find((base) => base.id === selected) ?? null;
+  const uploadCompleted = uploadTasks.filter(
+    (task) => task.phase === 'done' || task.phase === 'error',
+  ).length;
+  const uploadActive = uploadTasks.find(
+    (task) => task.phase === 'reading' || task.phase === 'uploading' || task.phase === 'processing',
+  );
+  const uploadHasError = uploadTasks.some((task) => task.phase === 'error');
+  const uploadOverall = uploadTasks.length === 0
+    ? 0
+    : Math.round(
+        uploadTasks.reduce(
+          (sum, task) =>
+            sum + (task.phase === 'done' || task.phase === 'error' ? 100 : task.progress ?? 0),
+          0,
+        ) / uploadTasks.length,
+      );
 
   return (
     <div className="stack">
@@ -326,6 +406,7 @@ function KnowledgePanel() {
                   type="file"
                   multiple
                   accept=".md,.markdown,.txt,.text,.html,.htm,.json,.csv,.pdf,.docx"
+                  disabled={uploading}
                   onChange={(event) => {
                     if (event.target.files) void uploadFiles(event.target.files);
                     event.target.value = '';
@@ -335,6 +416,68 @@ function KnowledgePanel() {
               </label>
               <span className="upload-hint">{t('knowledge.uploadHint')}</span>
             </div>
+            {uploadTasks.length > 0 && (
+              <div className={`upload-progress-panel${uploadHasError ? ' has-error' : ''}`}>
+                <div className="upload-progress-head">
+                  <strong>
+                    {uploading
+                      ? t('knowledge.uploadProgressTitle', {
+                          done: uploadCompleted,
+                          total: uploadTasks.length,
+                        })
+                      : uploadHasError
+                        ? t('knowledge.uploadProgressPartial')
+                        : t('knowledge.uploadProgressComplete')}
+                  </strong>
+                  {!uploading && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => setUploadTasks([])}
+                      title={t('common.close')}
+                      aria-label={t('common.close')}
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  )}
+                </div>
+                <ProgressBar
+                  value={uploadOverall}
+                  indeterminate={Boolean(uploadActive && uploadActive.phase === 'processing')}
+                  tone={uploadHasError ? 'danger' : uploading ? 'accent' : 'success'}
+                  detail={
+                    uploadActive
+                      ? `${uploadActive.name} · ${uploadTaskStatus(uploadActive, t)}`
+                      : `${uploadOverall}%`
+                  }
+                />
+                {uploadTasks.length > 1 && (
+                  <div className="upload-task-list">
+                    {uploadTasks.map((task) => (
+                      <div className={`upload-task-row phase-${task.phase}`} key={task.id}>
+                        <span className="upload-task-name" title={task.name}>{task.name}</span>
+                        <span className="upload-task-status">{uploadTaskStatus(task, t)}</span>
+                        <div className="upload-task-bar">
+                          <ProgressBar
+                            compact
+                            value={task.progress}
+                            indeterminate={task.phase === 'processing'}
+                            tone={
+                              task.phase === 'error'
+                                ? 'danger'
+                                : task.phase === 'done'
+                                  ? 'success'
+                                  : 'accent'
+                            }
+                          />
+                        </div>
+                        {task.error && <span className="upload-task-error">{task.error}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <form className="inline-form url-import-form" onSubmit={importFromUrl}>
               <input
                 value={urlInput}
@@ -346,6 +489,11 @@ function KnowledgePanel() {
                 {urlBusy ? t('knowledge.fetching') : t('knowledge.importWebpage')}
               </button>
             </form>
+            {urlBusy && (
+              <div className="url-import-progress">
+                <ProgressBar compact indeterminate label={t('knowledge.urlProgress')} />
+              </div>
+            )}
             <form className="form-stack" onSubmit={createDoc}>
               <input
                 value={docTitle}
@@ -539,6 +687,10 @@ function MemoryPanel() {
   const [editingId, setEditingId] = useState('');
   const [editContent, setEditContent] = useState('');
   const [editKind, setEditKind] = useState<MemoryKind>('fact');
+  const [memoryExportState, setMemoryExportState] = useState<{
+    progress: number | null;
+    done: boolean;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -585,8 +737,14 @@ function MemoryPanel() {
   }, [load]);
 
   const exportMemories = async (): Promise<void> => {
+    if (memoryExportState && !memoryExportState.done) return;
+    setMemoryExportState({ progress: 0, done: false });
     try {
-      const data = await api.exportMemories();
+      const data = await api.exportMemories((progress) => {
+        setMemoryExportState((current) =>
+          current ? { ...current, progress: progress.percent } : current,
+        );
+      });
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -595,8 +753,11 @@ function MemoryPanel() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMemoryExportState({ progress: 100, done: true });
+      window.setTimeout(() => setMemoryExportState(null), 900);
     } catch (reason: any) {
+      setMemoryExportState(null);
       setError(reason?.message ?? t('memory.exportFailed'));
     }
   };
@@ -705,8 +866,14 @@ function MemoryPanel() {
           <h2 className="panel-title">{t('memory.title')}</h2>
           <div className="panel-actions">
             <span className="panel-sub">{t('memory.autoCount', { count: items.length })}</span>
-            <button className="btn btn-ghost btn-sm" onClick={() => void exportMemories()}>
-              {t('common.export')}
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => void exportMemories()}
+              disabled={Boolean(memoryExportState && !memoryExportState.done)}
+            >
+              {memoryExportState && !memoryExportState.done
+                ? t('memory.exporting')
+                : t('common.export')}
             </button>
             <button className="btn btn-ghost btn-sm" onClick={() => fileInputRef.current?.click()}>
               {t('common.import')}
@@ -720,6 +887,18 @@ function MemoryPanel() {
             />
           </div>
         </div>
+        {memoryExportState && (
+          <div className="memory-export-progress">
+            <ProgressBar
+              compact
+              value={memoryExportState.progress}
+              indeterminate={!memoryExportState.done && memoryExportState.progress === null}
+              tone={memoryExportState.done ? 'success' : 'accent'}
+              label={memoryExportState.done ? t('memory.exportDone') : t('memory.exporting')}
+              detail={memoryExportState.progress !== null ? `${memoryExportState.progress}%` : undefined}
+            />
+          </div>
+        )}
         <div className="memory-toolbar">
           <div className="memory-scope-filter">
             <Select

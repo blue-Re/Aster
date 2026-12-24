@@ -20,6 +20,7 @@ import type {
   McpResourceInfo,
   McpServer,
   McpTestResult,
+  MessageImage,
   MemoryItem,
   Model,
   PluginCatalogSummary,
@@ -72,6 +73,118 @@ const json = (method: string, body?: unknown): RequestInit => ({
   method,
   ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
 });
+
+export type DownloadProgress = {
+  loaded: number;
+  total: number;
+  percent: number | null;
+};
+
+export type UploadProgress = {
+  phase: 'uploading' | 'processing';
+  loaded: number;
+  total: number;
+  percent: number | null;
+};
+
+async function readTextWithProgress(
+  response: Response,
+  onProgress?: (progress: DownloadProgress) => void,
+): Promise<string> {
+  const header = Number(response.headers.get('content-length') ?? '');
+  const total = Number.isFinite(header) && header > 0 ? header : 0;
+  if (!response.body) {
+    const text = await response.text();
+    const loaded = new Blob([text]).size;
+    onProgress?.({ loaded, total: total || loaded, percent: 100 });
+    return text;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let loaded = 0;
+  let text = '';
+  onProgress?.({ loaded: 0, total, percent: total > 0 ? 0 : null });
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      loaded += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+      onProgress?.({
+        loaded,
+        total,
+        percent: total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : null,
+      });
+    }
+  }
+  text += decoder.decode();
+  onProgress?.({ loaded, total: total || loaded, percent: 100 });
+  return text;
+}
+
+async function fetchTextWithProgress(
+  path: string,
+  onProgress?: (progress: DownloadProgress) => void,
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, { cache: 'no-store' });
+  } catch {
+    throw new Error(translate('api.gatewayUnavailableShort'));
+  }
+  if (!response.ok) {
+    let message = translate('api.exportFailed', { status: response.status });
+    try {
+      const data = (await response.json()) as { error?: string };
+      if (data?.error) message = data.error;
+    } catch {
+      // 保留默认信息
+    }
+    throw new Error(message);
+  }
+  return readTextWithProgress(response, onProgress);
+}
+
+function uploadJsonWithProgress<T>(
+  path: string,
+  body: unknown,
+  onProgress?: (progress: UploadProgress) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${apiBase()}${path}`);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.upload.onprogress = (event) => {
+      onProgress?.({
+        phase: 'uploading',
+        loaded: event.loaded,
+        total: event.lengthComputable ? event.total : 0,
+        percent: event.lengthComputable && event.total > 0
+          ? Math.min(100, Math.round((event.loaded / event.total) * 100))
+          : null,
+      });
+    };
+    xhr.upload.onload = () => {
+      onProgress?.({ phase: 'processing', loaded: 0, total: 0, percent: null });
+    };
+    xhr.onerror = () => reject(new Error(translate('api.gatewayUnavailable')));
+    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
+    xhr.onload = () => {
+      let data: { error?: string } | null = null;
+      try {
+        data = xhr.responseText ? (JSON.parse(xhr.responseText) as { error?: string }) : null;
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve((data ?? undefined) as T);
+        return;
+      }
+      reject(new Error(data?.error ?? translate('api.requestFailed', { status: xhr.status })));
+    };
+    xhr.send(JSON.stringify(body));
+  });
+}
 
 export const api = {
   health: () => request<Health>('/health'),
@@ -185,11 +298,8 @@ export const api = {
   deleteConversation: (id: string) => request<void>(`/conversations/${id}`, json('DELETE')),
   clearConversation: (id: string) =>
     request<{ ok: boolean; conversation: Conversation }>(`/conversations/${id}/clear`, json('POST')),
-  exportConversation: async (id: string, format: 'markdown' | 'json' = 'markdown') => {
-    const response = await fetch(`${apiBase()}/conversations/${id}/export?format=${format}`);
-    if (!response.ok) throw new Error(translate('api.exportFailed', { status: response.status }));
-    return response.text();
-  },
+  exportConversation: (id: string, format: 'markdown' | 'json' = 'markdown', onProgress?: (progress: DownloadProgress) => void) =>
+    fetchTextWithProgress(`/conversations/${id}/export?format=${format}`, onProgress),
 
   // 运行
   runs: async (params: { conversationId?: string; agentId?: string; limit?: number } = {}) => {
@@ -210,11 +320,8 @@ export const api = {
     request<{ ok: boolean }>(`/runs/${runId}/questions/${questionId}`, json('POST', { answer })),
   rollbackRun: (runId: string) =>
     request<{ ok: boolean; restored: string[] }>(`/runs/${runId}/rollback`, json('POST')),
-  exportRun: async (runId: string, format: 'markdown' | 'json' = 'markdown') => {
-    const response = await fetch(`${apiBase()}/runs/${runId}/export?format=${format}`);
-    if (!response.ok) throw new Error(translate('api.exportFailed', { status: response.status }));
-    return response.text();
-  },
+  exportRun: (runId: string, format: 'markdown' | 'json' = 'markdown', onProgress?: (progress: DownloadProgress) => void) =>
+    fetchTextWithProgress(`/runs/${runId}/export?format=${format}`, onProgress),
   replayRun: (runId: string, payload: { modelId?: string | null; agentId?: string | null } = {}) =>
     request<ReplayResult>(`/runs/${runId}/replay`, json('POST', payload)),
 
@@ -232,8 +339,11 @@ export const api = {
   updateMemory: (id: string, payload: Record<string, unknown>) =>
     request<MemoryItem>(`/memory/${id}`, json('PATCH', payload)),
   deleteMemory: (id: string) => request<void>(`/memory/${id}`, json('DELETE')),
-  exportMemories: () =>
-    request<{ exportedAt: string; items: MemoryItem[] }>('/memory/export'),
+  exportMemories: async (onProgress?: (progress: DownloadProgress) => void) =>
+    JSON.parse(await fetchTextWithProgress('/memory/export', onProgress)) as {
+      exportedAt: string;
+      items: MemoryItem[];
+    },
   memoryDuplicates: async (scope?: string) => {
     const query = scope ? `?scope=${encodeURIComponent(scope)}` : '';
     return (
@@ -284,10 +394,16 @@ export const api = {
     request<KnowledgeDocument>(`/knowledge-documents/${id}/reindex`, json('POST')),
   createKnowledgeFromUrl: (baseId: string, payload: { url: string; title?: string }) =>
     request<KnowledgeDocument>(`/knowledge-bases/${baseId}/documents/from-url`, json('POST', payload)),
-  uploadKnowledgeDocument: (baseId: string, filename: string, base64: string) =>
-    request<KnowledgeDocument>(
+  uploadKnowledgeDocument: (
+    baseId: string,
+    filename: string,
+    base64: string,
+    onProgress?: (progress: UploadProgress) => void,
+  ) =>
+    uploadJsonWithProgress<KnowledgeDocument>(
       `/knowledge-bases/${baseId}/documents/upload`,
-      json('POST', { filename, base64 }),
+      { filename, base64 },
+      onProgress,
     ),
   knowledgeEmbeddingSettings: () => request<KnowledgeEmbeddingStatus>('/knowledge/settings'),
   setKnowledgeEmbeddingSettings: (payload: { modelId: string | null; weight?: number }) =>
@@ -524,11 +640,15 @@ export async function streamMessage(
   input: string,
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
-  options: { planMode?: boolean } = {},
+  options: { planMode?: boolean; images?: MessageImage[] } = {},
 ): Promise<void> {
   await consumeSse(
     `/conversations/${conversationId}/messages`,
-    { input, ...(options.planMode ? { planMode: true } : {}) },
+    {
+      input,
+      ...(options.planMode ? { planMode: true } : {}),
+      ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
+    },
     onEvent,
     signal,
   );
@@ -544,11 +664,15 @@ export async function rerunMessage(
   input: string | undefined,
   onEvent: (event: StreamEvent) => void,
   signal?: AbortSignal,
-  options: { planMode?: boolean } = {},
+  options: { planMode?: boolean; images?: MessageImage[] } = {},
 ): Promise<void> {
   await consumeSse(
     `/conversations/${conversationId}/messages/${messageId}/rerun`,
-    { ...(input !== undefined ? { input } : {}), ...(options.planMode ? { planMode: true } : {}) },
+    {
+      ...(input !== undefined ? { input } : {}),
+      ...(options.planMode ? { planMode: true } : {}),
+      ...(options.images && options.images.length > 0 ? { images: options.images } : {}),
+    },
     onEvent,
     signal,
   );

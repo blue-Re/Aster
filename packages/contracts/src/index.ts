@@ -151,10 +151,27 @@ export const updateConversationSchema = z.object({
 });
 export type UpdateConversationInput = z.infer<typeof updateConversationSchema>;
 
+/** 输入框中粘贴的图片附件（通过 SSE 请求体传给当前轮模型，并落盘保存供历史展示） */
+export const messageImageSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  mime: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  dataUrl: z
+    .string()
+    .min(32)
+    .max(6_000_000)
+    .refine((value) => /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value), {
+      message: '图片附件必须是有效的 base64 data URL',
+    }),
+  size: z.number().int().min(1).max(4_000_000),
+});
+export type MessageImage = z.infer<typeof messageImageSchema>;
+
 export const sendMessageSchema = z.object({
   input: z.string().min(1).max(100_000),
   /** 计划模式：只输出计划，不调用工具 */
   planMode: z.boolean().optional(),
+  /** 当前消息附带的图片（最多 4 张；仅声明 vision 能力的模型会收到图片内容） */
+  images: z.array(messageImageSchema).max(4).optional(),
 });
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
@@ -162,6 +179,7 @@ export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export const rerunMessageSchema = z.object({
   input: z.string().min(1).max(100_000).optional(),
   planMode: z.boolean().optional(),
+  images: z.array(messageImageSchema).max(4).optional(),
 });
 export type RerunMessageInput = z.infer<typeof rerunMessageSchema>;
 

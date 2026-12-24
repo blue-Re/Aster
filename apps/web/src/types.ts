@@ -1,6 +1,7 @@
 import type {
   ContextPlan,
   KnowledgeSource,
+  MessageImage,
   MemoryEventItem,
   MemoryKind,
   ReasoningEffort,
@@ -8,7 +9,16 @@ import type {
   UsageInfo,
 } from '@agent-harness/contracts';
 
-export type { ContextPlan, KnowledgeSource, MemoryEventItem, MemoryKind, ReasoningEffort, StreamEvent, UsageInfo };
+export type {
+  ContextPlan,
+  KnowledgeSource,
+  MessageImage,
+  MemoryEventItem,
+  MemoryKind,
+  ReasoningEffort,
+  StreamEvent,
+  UsageInfo,
+};
 
 declare global {
   interface Window {
@@ -233,6 +243,14 @@ export type KnowledgeHit = {
   content: string;
   score: number;
   mode?: 'bm25' | 'hybrid';
+};
+
+export type StoredMessageAttachment = {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  url: string;
 };
 
 export type KnowledgeEmbeddingStatus = {

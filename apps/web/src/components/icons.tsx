@@ -22,6 +22,9 @@ export type IconName =
   | 'arrowDown'
   | 'info'
   | 'folder'
+  | 'file'
+  | 'image'
+  | 'chat'
   | 'beaker'
   | 'laptop'
   | 'cloud'
@@ -106,6 +109,25 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   folder: (
     <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  ),
+  file: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </>
+  ),
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M4 17l5-5 4 4 2-2 5 5" />
+    </>
+  ),
+  chat: (
+    <>
+      <path d="M4 5h16v11H9l-5 4z" />
+      <path d="M8 9h8M8 12h5" />
+    </>
   ),
   beaker: (
     <>

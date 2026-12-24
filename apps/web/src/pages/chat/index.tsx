@@ -5,23 +5,34 @@ import {
   useMemo,
   useRef,
   useState,
+  type ClipboardEvent,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
   type Ref,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, assetUrl, rerunMessage, streamMessage } from '../../api';
+import { api, assetUrl, rerunMessage, streamMessage, type DownloadProgress } from '../../api';
 import { Icon } from '../../components/icons';
 import { Markdown } from '../../components/markdown';
 import { ModelPicker } from '../../components/model-picker';
+import { ProgressBar } from '../../components/progress';
 import { Select } from '../../components/select';
 import { FilesPanel, WorkspaceModal } from '../../components/workspace-panels';
+import { groupKnowledgeSources } from '../../lib/citations';
 import {
   BUILTIN_COMMANDS,
   expandCommandTemplate,
   parseSlashInput,
   slashQueryOf,
 } from '../../lib/commands';
+import {
+  composeInputWithReferences,
+  createComposerReference,
+  parseComposerReferences,
+  type ComposerReference,
+  type ComposerReferenceKind,
+} from '../../lib/composer';
 import { joinList, localeFor, useI18n, type Lang, type TranslationKey } from '../../lib/i18n';
 import { modelLocationLabel } from '../../lib/models';
 import { TASK_TEMPLATES, TEMPLATE_CATEGORIES, type TemplateCategory } from '../../lib/templates';
@@ -36,10 +47,12 @@ import type {
   KnowledgeBase,
   KnowledgeSource,
   MemoryEventItem,
+  MessageImage,
   Message,
   ReasoningEffort,
   Run,
   RunStep,
+  StoredMessageAttachment,
   StreamEvent,
   TodoItem,
   Workspace,
@@ -85,8 +98,19 @@ type SubagentTaskSummary = {
 
 type LiveSubagent = { callId: string; tasks: SubagentTaskSummary[] };
 
+type ComposerImage = MessageImage & { id: string };
+
+type DisplayAttachment = {
+  name: string;
+  mime: string;
+  size: number;
+  url?: string;
+  preview?: string;
+};
+
 type LiveTurn = {
   input: string;
+  images?: ComposerImage[];
   runId?: string;
   text: string;
   tools: LiveToolCall[];
@@ -110,10 +134,29 @@ type PersistedTurn = {
   assistantTexts: string[];
   toolSteps: RunStep[];
   memoryItems: MemoryEventItem[];
+  attachments: StoredMessageAttachment[];
   contextPlan?: ContextPlan;
   compaction?: { summarized: boolean; upToSeq: number; messageCount: number };
   usage?: { promptTokens?: number; completionTokens?: number };
 };
+
+const REFERENCE_KIND_ICON = {
+  kb: 'library',
+  file: 'file',
+  conv: 'chat',
+  memory: 'spark',
+} as const;
+
+const REFERENCE_KIND_LABEL: Record<ComposerReferenceKind, TranslationKey> = {
+  kb: 'chat.mention.kind.knowledge',
+  file: 'chat.mention.kind.file',
+  conv: 'chat.mention.kind.conversation',
+  memory: 'chat.mention.kind.memory',
+};
+
+const MAX_COMPOSER_IMAGES = 4;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 function formatValue(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -126,6 +169,22 @@ function formatValue(value: unknown): string {
 
 function formatTokens(value: number): string {
   return formatTokenUnit(value);
+}
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('read-failed'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function formatContextPercentage(value: number, hasUsage = false): string {
@@ -265,7 +324,7 @@ function downloadText(filename: string, text: string, mime: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function applyStreamEvent(current: LiveTurn, streamEvent: StreamEvent): LiveTurn {
@@ -394,6 +453,10 @@ function buildTurns(detail: ConversationDetail | null): PersistedTurn[] {
       turn.contextPlan = contextStep.plan as ContextPlan | undefined;
       turn.compaction = contextStep.compaction as PersistedTurn['compaction'];
     }
+    const attachmentStep = run.steps.find((step) => step.type === 'attachments');
+    if (attachmentStep && Array.isArray(attachmentStep.items)) {
+      turn.attachments = attachmentStep.items as unknown as StoredMessageAttachment[];
+    }
     turn.usage = run.usage ?? undefined;
   };
 
@@ -405,6 +468,7 @@ function buildTurns(detail: ConversationDetail | null): PersistedTurn[] {
         assistantTexts: [],
         toolSteps: [],
         memoryItems: [],
+        attachments: [],
       };
       turns.push(current);
       attachRun(current, message.runId);
@@ -875,6 +939,10 @@ function describeRunStep(step: RunStep, t: Translate, lang: Lang): string {
     }
     case 'memory':
       return t('chat.trace.memory', { count: ((step.items as MemoryEventItem[] | undefined) ?? []).length });
+    case 'attachments':
+      return t('chat.trace.attachments', {
+        count: Array.isArray(step.items) ? step.items.length : 0,
+      });
     case 'subagent': {
       const tasks = (step.tasks as SubagentTaskSummary[] | undefined) ?? [];
       const list = tasks.map((task) =>
@@ -899,7 +967,36 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
   const [copied, setCopied] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const [replayError, setReplayError] = useState('');
+  const [exportState, setExportState] = useState<{
+    format: 'markdown' | 'json';
+    progress: number | null;
+    done: boolean;
+  } | null>(null);
+  const [exportError, setExportError] = useState('');
   if (!run) return null;
+
+  const exportTrace = async (format: 'markdown' | 'json') => {
+    if (exportState && !exportState.done) return;
+    setExportError('');
+    setExportState({ format, progress: 0, done: false });
+    try {
+      const text = await api.exportRun(run.id, format, (progress: DownloadProgress) => {
+        setExportState((current) =>
+          current ? { ...current, progress: progress.percent } : current,
+        );
+      });
+      downloadText(
+        `run-${run.id}.${format === 'json' ? 'json' : 'md'}`,
+        text,
+        format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
+      );
+      setExportState({ format, progress: 100, done: true });
+      window.setTimeout(() => setExportState(null), 900);
+    } catch (reason: any) {
+      setExportState(null);
+      setExportError(reason?.message ?? t('api.exportFailed', { status: '' }));
+    }
+  };
 
   const replay = async () => {
     if (replaying) return;
@@ -964,26 +1061,22 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
           <button
             className="msg-action"
             type="button"
-            onClick={() => {
-              void api
-                .exportRun(run.id, 'markdown')
-                .then((text) => downloadText(`run-${run.id}.md`, text, 'text/markdown;charset=utf-8'))
-                .catch(() => undefined);
-            }}
+            onClick={() => void exportTrace('markdown')}
+            disabled={Boolean(exportState && !exportState.done)}
           >
-            <span>{t('chat.trace.exportMd')}</span>
+            <span>
+              {exportState && !exportState.done && exportState.format === 'markdown'
+                ? t('chat.trace.exporting')
+                : t('chat.trace.exportMd')}
+            </span>
           </button>
           <button
             className="msg-action"
             type="button"
-            onClick={() => {
-              void api
-                .exportRun(run.id, 'json')
-                .then((text) => downloadText(`run-${run.id}.json`, text, 'application/json;charset=utf-8'))
-                .catch(() => undefined);
-            }}
+            onClick={() => void exportTrace('json')}
+            disabled={Boolean(exportState && !exportState.done)}
           >
-            <span>JSON</span>
+            <span>{exportState && !exportState.done && exportState.format === 'json' ? t('chat.trace.exporting') : 'JSON'}</span>
           </button>
           <button
             className="msg-action"
@@ -997,6 +1090,142 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
           </button>
           {replayError && <span className="run-replay-error">{replayError}</span>}
         </div>
+        {exportState && (
+          <div className="run-export-progress">
+            <ProgressBar
+              compact
+              value={exportState.progress}
+              indeterminate={!exportState.done && exportState.progress === null}
+              tone={exportState.done ? 'success' : 'accent'}
+              label={exportState.done ? t('common.success') : t('chat.trace.exporting')}
+              detail={exportState.progress !== null ? `${exportState.progress}%` : undefined}
+            />
+          </div>
+        )}
+        {exportError && <span className="run-replay-error">{exportError}</span>}
+      </div>
+    </details>
+  );
+}
+
+function UserMessageContent({
+  source,
+  attachments,
+  referenceLabels,
+}: {
+  source: string;
+  attachments?: DisplayAttachment[];
+  referenceLabels: Map<string, string>;
+}) {
+  const { t } = useI18n();
+  const parsed = useMemo(() => parseComposerReferences(source), [source]);
+  const hasAttachments = Boolean(attachments && attachments.length > 0);
+  const hasReferences = parsed.references.length > 0;
+  if (!hasAttachments && !hasReferences) {
+    return <span className="user-message-text">{source}</span>;
+  }
+  return (
+    <div className="user-message-content">
+      {hasAttachments && (
+        <div className="message-attachments">
+          {attachments?.map((attachment, index) => {
+            const src = attachment.preview ?? (attachment.url ? assetUrl(attachment.url) : '');
+            return (
+              <figure className="message-attachment" key={`${attachment.name}-${index}`} title={attachment.name}>
+                {src && <img src={src} alt={attachment.name} loading="lazy" />}
+                <figcaption>
+                  <span>{attachment.name}</span>
+                  <small>{formatFileSize(attachment.size)}</small>
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
+      )}
+      {hasReferences && (
+        <div className="message-references">
+          {parsed.references.map((reference) => (
+            <span
+              className={`message-ref ref-kind-${reference.kind}`}
+              key={reference.key}
+              title={reference.token}
+            >
+              <Icon name={REFERENCE_KIND_ICON[reference.kind]} size={11} />
+              <span className="message-ref-kind">{t(REFERENCE_KIND_LABEL[reference.kind])}</span>
+              <span className="message-ref-label">
+                {referenceLabels.get(reference.token) ?? reference.label}
+              </span>
+            </span>
+          ))}
+        </div>
+      )}
+      {parsed.body && <span className="user-message-text">{parsed.body}</span>}
+    </div>
+  );
+}
+
+function CitationSources({ sources }: { sources: KnowledgeSource[] }) {
+  const { t } = useI18n();
+  const groups = useMemo(() => groupKnowledgeSources(sources), [sources]);
+  const compactDefault = sources.length > 2 || groups.length > 1;
+  const [open, setOpen] = useState(!compactDefault);
+
+  useEffect(() => {
+    setOpen(!compactDefault);
+  }, [compactDefault, sources.length]);
+
+  if (sources.length === 0) return null;
+  const preview = groups
+    .slice(0, 2)
+    .map((group) => group.title)
+    .join(' · ') + (groups.length > 2 ? ` +${groups.length - 2}` : '');
+
+  return (
+    <details
+      className={`citation-panel${open ? ' is-open' : ''}`}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="citation-panel-summary" title={preview}>
+        <span className="citation-panel-icon">
+          <Icon name="library" size={14} />
+        </span>
+        <span className="citation-panel-copy">
+          <span className="citation-panel-title">{t('chat.turn.citations')}</span>
+          <span className="citation-panel-preview">{preview}</span>
+        </span>
+        <span className="citation-panel-count">
+          {t('chat.turn.citationSummary', { docs: groups.length, chunks: sources.length })}
+        </span>
+        <span className="citation-panel-toggle" aria-label={t('chat.turn.citationToggle')}>
+          <Icon name="chevron" size={13} />
+        </span>
+      </summary>
+      <div className="citation-panel-body">
+        {groups.map((group) => (
+          <section className="citation-group" key={group.key}>
+            <div className="citation-group-head">
+              <Icon name="file" size={13} />
+              <strong className="citation-group-title">{group.title}</strong>
+              <span className="citation-group-count">
+                {t('chat.turn.citationChunkCount', { count: group.sources.length })}
+              </span>
+              <span className="citation-index-list">
+                {group.indices.map((index) => (
+                  <span className="citation-index" key={index}>[{index}]</span>
+                ))}
+              </span>
+            </div>
+            <div className="citation-chunks">
+              {group.sources.map((source) => (
+                <div className="citation-chunk" key={source.chunkId}>
+                  <span className="citation-index">[{source.index}]</span>
+                  <p>{source.snippet}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
       </div>
     </details>
   );
@@ -1004,6 +1233,7 @@ function RunDetails({ turn }: { turn: PersistedTurn }) {
 
 type TurnViewProps = {
   turn: PersistedTurn;
+  referenceLabels: Map<string, string>;
   canEdit: boolean;
   editing: boolean;
   editText: string;
@@ -1018,6 +1248,7 @@ type TurnViewProps = {
 
 function TurnView({
   turn,
+  referenceLabels,
   canEdit,
   editing,
   editText,
@@ -1073,7 +1304,13 @@ function TurnView({
         </div>
       ) : (
         <div className="user-row">
-          <div className="user-bubble">{turn.input}</div>
+          <div className="user-bubble">
+            <UserMessageContent
+              source={turn.input}
+              attachments={turn.attachments}
+              referenceLabels={referenceLabels}
+            />
+          </div>
           {canEdit && (
             <button className="user-edit-btn" onClick={onStartEdit} title={t('chat.turn.editAndResend')}>
               <Icon name="edit" size={13} />
@@ -1108,20 +1345,7 @@ function TurnView({
         ) : null}
         {cancelled && <div className="turn-note">{t('chat.turn.stopped')}</div>}
 
-        {knowledgeSources.length > 0 && (
-          <div className="citations">
-            <div className="citations-title">{t('chat.turn.citationTitle')}</div>
-            {knowledgeSources.map((source) => (
-              <details className="citation-item" key={`${source.index}-${source.chunkId}`}>
-                <summary>
-                  <span className="citation-index">[{source.index}]</span>
-                  <span>{source.title}</span>
-                </summary>
-                <p>{source.snippet}</p>
-              </details>
-            ))}
-          </div>
-        )}
+        <CitationSources sources={knowledgeSources} />
 
         {todoStep?.items && todoStep.items.length > 0 && (
           <div className="todo-list">
@@ -1250,11 +1474,13 @@ function QuestionCard({ question, onSubmit }: { question: LiveQuestion; onSubmit
 
 function LiveTurnView({
   live,
+  referenceLabels,
   hasWorkspace,
   onDecide,
   onAnswer,
 }: {
   live: LiveTurn;
+  referenceLabels: Map<string, string>;
   hasWorkspace: boolean;
   onDecide: (approvalId: string, decision: string) => void;
   onAnswer: (questionId: string, answer: string) => void;
@@ -1270,7 +1496,13 @@ function LiveTurnView({
   return (
     <article className="turn">
       <div className="user-row">
-        <div className="user-bubble">{live.input}</div>
+        <div className="user-bubble">
+          <UserMessageContent
+            source={live.input}
+            attachments={live.images}
+            referenceLabels={referenceLabels}
+          />
+        </div>
       </div>
       <div className="assistant-block">
         {live.tools.length > 0 && (
@@ -1384,20 +1616,7 @@ function LiveTurnView({
             <span className="thinking-dot" />
           </div>
         ) : null}
-        {live.knowledgeSources && live.knowledgeSources.length > 0 && (
-          <div className="citations">
-            <div className="citations-title">{t('chat.turn.citations')}</div>
-            {live.knowledgeSources.map((source) => (
-              <details className="citation-item" key={`${source.index}-${source.chunkId}`}>
-                <summary>
-                  <span className="citation-index">[{source.index}]</span>
-                  <span>{source.title}</span>
-                </summary>
-                <p>{source.snippet}</p>
-              </details>
-            ))}
-          </div>
-        )}
+        <CitationSources sources={live.knowledgeSources ?? []} />
         {live.error && <div className="error-inline">{live.error}</div>}
         {live.status === 'cancelled' && <div className="turn-note">{t('chat.turn.stopped')}</div>}
         {streaming && (
@@ -1425,6 +1644,9 @@ export function ChatPage() {
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [input, setInput] = useState('');
+  const [composerReferences, setComposerReferences] = useState<ComposerReference[]>([]);
+  const [composerImages, setComposerImages] = useState<ComposerImage[]>([]);
+  const [readingImages, setReadingImages] = useState(false);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -1456,6 +1678,11 @@ export function ChatPage() {
   const [slashClosedFor, setSlashClosedFor] = useState<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [templateCategory, setTemplateCategory] = useState<'all' | TemplateCategory>('all');
+  const [exportState, setExportState] = useState<{
+    format: 'markdown' | 'json';
+    progress: number | null;
+    done: boolean;
+  } | null>(null);
   const { t, lang } = useI18n();
   const locale = localeFor(lang);
 
@@ -1505,6 +1732,16 @@ export function ChatPage() {
   const displayedReasoningEffort = reasoningSupported ? reasoningEffort : 'auto';
   const contextWindowOverride = conversation ? conversation.contextWindowOverride : draftContextWindow;
   const contextWindowTokens = contextWindowOverride ?? selectedModel?.contextWindow ?? 0;
+  const visionSupported = Boolean(selectedModel?.capabilities?.includes('vision'));
+
+  const referenceLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const base of knowledgeBases) labels.set(`@kb:${base.id}`, base.name);
+    for (const item of conversations) {
+      labels.set(`@conv:${item.id}`, item.title || item.id);
+    }
+    return labels;
+  }, [knowledgeBases, conversations]);
 
   const turns = useMemo(() => buildTurns(detail), [detail]);
 
@@ -1517,6 +1754,19 @@ export function ChatPage() {
   }, [live, turns]);
 
   const draftKey = `harness:draft:${activeId ?? 'new'}`;
+
+  const persistDraft = useCallback(
+    (body: string, references: ComposerReference[]) => {
+      try {
+        const composite = composeInputWithReferences(body, references);
+        if (composite) localStorage.setItem(draftKey, composite);
+        else localStorage.removeItem(draftKey);
+      } catch {
+        // 忽略本地存储不可用
+      }
+    },
+    [draftKey],
+  );
 
   useEffect(() => {
     api
@@ -1582,11 +1832,16 @@ export function ChatPage() {
     setEditingTitle(false);
     setEditingTurnKey('');
     setEditText('');
+    let draft = '';
     try {
-      setInput(localStorage.getItem(draftKey) ?? '');
+      draft = localStorage.getItem(draftKey) ?? '';
     } catch {
-      setInput('');
+      draft = '';
     }
+    const parsedDraft = parseComposerReferences(draft);
+    setInput(parsedDraft.body);
+    setComposerReferences(parsedDraft.references);
+    setComposerImages([]);
     if (!activeId) {
       setDetail(null);
       stickRef.current = true;
@@ -1628,7 +1883,7 @@ export function ChatPage() {
     stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 140;
   };
 
-  const handleInput = (value: string) => {
+  const handleInput = (value: string, references: ComposerReference[] = composerReferences) => {
     setInput(value);
     setContextOpen(false);
     setSlashClosedFor(null);
@@ -1642,12 +1897,7 @@ export function ChatPage() {
     } else {
       setMention(null);
     }
-    try {
-      if (value) localStorage.setItem(draftKey, value);
-      else localStorage.removeItem(draftKey);
-    } catch {
-      // 忽略本地存储不可用
-    }
+    persistDraft(value, references);
   };
 
   const mentionCandidates = useMemo(() => {
@@ -1813,13 +2063,101 @@ export function ChatPage() {
     };
   }, [contextOpen, updateContextPosition]);
 
-  const insertMention = (insert: string) => {
+  const insertMention = (candidate: (typeof mentionCandidates)[number]) => {
     if (!mention) return;
     const before = input.slice(0, mention.start);
     const after = input.slice(mention.start + 1 + mention.query.length);
-    handleInput(before + insert + after);
+    if (candidate.kind === 'memory') {
+      handleInput(before + candidate.insert + after);
+      setMention(null);
+      window.setTimeout(() => inputRef.current?.focus(), 0);
+      return;
+    }
+    const body = `${before}${after}`.replace(/[ \t]{2,}/g, ' ').replace(/^[ \t]+/, '');
+    const reference = createComposerReference(candidate.insert.trim(), candidate.label);
+    const nextReferences = composerReferences.some((item) => item.token === reference.token)
+      ? composerReferences
+      : [...composerReferences, reference];
+    setComposerReferences(nextReferences);
+    handleInput(body, nextReferences);
     setMention(null);
     window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const removeComposerReference = (key: string) => {
+    const next = composerReferences.filter((reference) => reference.key !== key);
+    setComposerReferences(next);
+    persistDraft(input, next);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const removeComposerImage = (id: string) => {
+    setComposerImages((current) => current.filter((image) => image.id !== id));
+  };
+
+  const addComposerImages = async (files: File[]) => {
+    if (files.length === 0) return;
+    const available = MAX_COMPOSER_IMAGES - composerImages.length;
+    if (available <= 0) {
+      setError(t('chat.attachment.maxCount', { count: MAX_COMPOSER_IMAGES }));
+      return;
+    }
+    if (files.length > available) {
+      setError(t('chat.attachment.maxCount', { count: MAX_COMPOSER_IMAGES }));
+    }
+    const candidates = files.slice(0, available);
+    setReadingImages(true);
+    setError('');
+    const added: ComposerImage[] = [];
+    for (const file of candidates) {
+      if (!SUPPORTED_IMAGE_MIMES.has(file.type)) {
+        setError(t('chat.attachment.unsupported'));
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        setError(t('chat.attachment.tooLarge', { name: file.name || t('chat.attachment.pastedName') }));
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,/i.exec(dataUrl);
+        const mime = (match?.[1]?.toLowerCase() ?? file.type) as MessageImage['mime'];
+        if (!SUPPORTED_IMAGE_MIMES.has(mime)) {
+          setError(t('chat.attachment.unsupported'));
+          continue;
+        }
+        added.push({
+          id: `img_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+          name: file.name || t('chat.attachment.pastedName'),
+          mime,
+          size: file.size,
+          dataUrl,
+        });
+      } catch {
+        setError(t('chat.attachment.readFailed'));
+      }
+    }
+    if (added.length > 0) {
+      setComposerImages((current) => [...current, ...added].slice(0, MAX_COMPOSER_IMAGES));
+    }
+    setReadingImages(false);
+  };
+
+  const handleComposerPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.items)
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => Boolean(file));
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addComposerImages(files);
+  };
+
+  const handleComposerDrop = (event: DragEvent<HTMLFormElement>) => {
+    const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addComposerImages(files);
   };
 
   // ---- 斜杠命令：输入 / 时弹出候选（内置 6 个 + 用户 / 项目自定义命令） ----
@@ -2019,7 +2357,7 @@ export function ChatPage() {
     }
   };
 
-  const saveContextWindow = async (explicit?: number | null) => {
+  const saveContextWindow = async (explicit?: number | null): Promise<boolean> => {
     let next: number | null;
     if (explicit !== undefined) {
       next = explicit;
@@ -2032,7 +2370,7 @@ export function ChatPage() {
       (!Number.isInteger(next) || next < 1024 || next > MAX_CONTEXT_WINDOW)
     ) {
       setError(t('chat.error.contextInvalid'));
-      return;
+      return false;
     }
     if (!conversation) {
       setDraftContextWindow(next);
@@ -2044,7 +2382,8 @@ export function ChatPage() {
               tokens: formatTokenWithUnit(next, t, localeFor(lang)),
             }),
       );
-      return;
+      setContextOpen(false);
+      return true;
     }
     const previous = conversation.contextWindowOverride;
     setDetail((prev) =>
@@ -2061,12 +2400,15 @@ export function ChatPage() {
               raw: next.toLocaleString(localeFor(lang)),
             }),
       );
+      setContextOpen(false);
+      return true;
     } catch (reason: any) {
       setDetail((prev) =>
         prev ? { ...prev, conversation: { ...prev.conversation, contextWindowOverride: previous } } : prev,
       );
       setWindowInput(String(previous ?? selectedModel?.contextWindow ?? ''));
       setError(reason?.message ?? t('chat.error.contextSave'));
+      return false;
     }
   };
 
@@ -2182,6 +2524,7 @@ export function ChatPage() {
     conversationId: string,
     text: string,
     invoke: (onEvent: (event: StreamEvent) => void, signal: AbortSignal) => Promise<void>,
+    images: ComposerImage[] = [],
   ): Promise<void> => {
     setError('');
     setRunning(true);
@@ -2189,6 +2532,7 @@ export function ChatPage() {
     stickRef.current = true;
     setLive({
       input: text,
+      images,
       text: '',
       tools: [],
       subagents: [],
@@ -2229,7 +2573,10 @@ export function ChatPage() {
     }
   };
 
-  const submitText = async (text: string, options: { planMode?: boolean } = {}) => {
+  const submitText = async (
+    text: string,
+    options: { planMode?: boolean; images?: ComposerImage[]; clearComposer?: boolean } = {},
+  ) => {
     if (running || !text.trim()) return;
     const content = text.trim();
 
@@ -2269,10 +2616,21 @@ export function ChatPage() {
 
     const conversationIdForRun = conversationId;
     const usePlanMode = Boolean(options.planMode);
+    const images = options.images ?? [];
     setPlanMode(false);
-    handleInput('');
+    if (options.clearComposer) {
+      setComposerReferences([]);
+      setComposerImages([]);
+      handleInput('', []);
+    } else {
+      handleInput('');
+    }
     await runStream(conversationIdForRun, content, (onEvent, signal) =>
-      streamMessage(conversationIdForRun, content, onEvent, signal, { planMode: usePlanMode }),
+      streamMessage(conversationIdForRun, content, onEvent, signal, {
+        planMode: usePlanMode,
+        images: images.map(({ id: _id, ...image }) => image),
+      }),
+      images,
     );
   };
 
@@ -2433,13 +2791,17 @@ export function ChatPage() {
 
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (running || !input.trim()) return;
-    const parsed = parseSlashInput(input);
+    if (running || readingImages) return;
+    const hasAttachments = composerReferences.length > 0 || composerImages.length > 0;
+    const content = composeInputWithReferences(input, composerReferences).trim();
+    const text = content || (composerImages.length > 0 ? t('chat.imageOnlyPrompt') : '');
+    if (!text) return;
+    const parsed = !hasAttachments ? parseSlashInput(input) : null;
     if (parsed) {
       await runSlashCommand(parsed.name, parsed.args);
       return;
     }
-    await submitText(input, { planMode });
+    await submitText(text, { planMode, images: composerImages, clearComposer: true });
   };
 
   /** 重新生成 / 编辑后重发 / 失败重试：重跑某条用户消息之后的回复 */
@@ -2470,21 +2832,23 @@ export function ChatPage() {
   };
 
   const exportConversation = async (format: 'markdown' | 'json') => {
-    if (!conversation) return;
+    if (!conversation || (exportState && !exportState.done)) return;
+    setExportState({ format, progress: 0, done: false });
     try {
-      const text = await api.exportConversation(conversation.id, format);
-      const blob = new Blob([text], {
-        type: format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
+      const text = await api.exportConversation(conversation.id, format, (progress: DownloadProgress) => {
+        setExportState((current) =>
+          current ? { ...current, progress: progress.percent } : current,
+        );
       });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `${conversation.title || 'conversation'}.${format === 'json' ? 'json' : 'md'}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      downloadText(
+        `${conversation.title || 'conversation'}.${format === 'json' ? 'json' : 'md'}`,
+        text,
+        format === 'json' ? 'application/json;charset=utf-8' : 'text/markdown;charset=utf-8',
+      );
+      setExportState({ format, progress: 100, done: true });
+      window.setTimeout(() => setExportState(null), 900);
     } catch (reason: any) {
+      setExportState(null);
       setError(reason?.message ?? t('chat.error.export'));
     }
   };
@@ -2519,7 +2883,7 @@ export function ChatPage() {
       if ((event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) || event.key === 'Tab') {
         event.preventDefault();
         const candidate = mentionCandidates[Math.min(mentionIndex, mentionCandidates.length - 1)];
-        if (candidate) insertMention(candidate.insert);
+        if (candidate) insertMention(candidate);
         return;
       }
     }
@@ -2602,6 +2966,7 @@ export function ChatPage() {
                 className="link-btn"
                 onClick={() => void exportConversation('markdown')}
                 title={t('chat.header.exportMdTitle')}
+                disabled={Boolean(exportState && !exportState.done)}
               >
                 {t('chat.header.exportMd')}
               </button>
@@ -2609,6 +2974,7 @@ export function ChatPage() {
                 className="link-btn"
                 onClick={() => void exportConversation('json')}
                 title={t('chat.header.exportJsonTitle')}
+                disabled={Boolean(exportState && !exportState.done)}
               >
                 {t('chat.header.exportJson')}
               </button>
@@ -2616,6 +2982,27 @@ export function ChatPage() {
           )}
         </div>
       </header>
+
+      {exportState && (
+        <div className="chat-export-progress">
+          <ProgressBar
+            compact
+            value={exportState.progress}
+            indeterminate={!exportState.done && exportState.progress === null}
+            tone={exportState.done ? 'success' : 'accent'}
+            label={
+              exportState.done
+                ? t('chat.header.exportDone', {
+                    format: exportState.format === 'markdown' ? 'MD' : 'JSON',
+                  })
+                : t('chat.header.exporting', {
+                    format: exportState.format === 'markdown' ? 'MD' : 'JSON',
+                  })
+            }
+            detail={exportState.progress !== null ? `${exportState.progress}%` : undefined}
+          />
+        </div>
+      )}
 
       {error && (
         <div className="error-banner">
@@ -2700,6 +3087,7 @@ export function ChatPage() {
                   <TurnView
                     key={turn.key}
                     turn={turn}
+                    referenceLabels={referenceLabels}
                     canEdit={canEdit}
                     editing={editingTurnKey === turn.key}
                     editText={editText}
@@ -2719,6 +3107,7 @@ export function ChatPage() {
               {live && (
                 <LiveTurnView
                   live={live}
+                  referenceLabels={referenceLabels}
                   hasWorkspace={Boolean(currentWorkspace)}
                   onDecide={(approvalId, decision) => void decideApproval(approvalId, decision)}
                   onAnswer={(questionId, answer) => void answerQuestion(questionId, answer)}
@@ -2792,7 +3181,7 @@ export function ChatPage() {
                   onMouseEnter={() => setMentionIndex(index)}
                   onMouseDown={(event) => {
                     event.preventDefault();
-                    insertMention(candidate.insert);
+                    insertMention(candidate);
                   }}
                 >
                   <span className="mention-label">{candidate.label}</span>
@@ -3050,7 +3439,77 @@ export function ChatPage() {
             )}
           </div>
         )}
-        <form className="composer" ref={composerRef} onSubmit={send}>
+        <form
+          className={`composer${composerReferences.length > 0 || composerImages.length > 0 || readingImages ? ' has-attachments' : ''}`}
+          ref={composerRef}
+          onSubmit={send}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+          }}
+          onDrop={handleComposerDrop}
+        >
+          {(composerReferences.length > 0 || composerImages.length > 0 || readingImages) && (
+            <div className="composer-attachments">
+              {composerReferences.map((reference) => {
+                const label = referenceLabels.get(reference.token) ?? reference.label;
+                return (
+                  <div
+                    className={`composer-ref ref-kind-${reference.kind}`}
+                    key={reference.key}
+                    title={reference.token}
+                  >
+                    <span className="composer-ref-icon">
+                      <Icon name={REFERENCE_KIND_ICON[reference.kind]} size={13} />
+                    </span>
+                    <span className="composer-ref-copy">
+                      <span className="composer-ref-kind">{t(REFERENCE_KIND_LABEL[reference.kind])}</span>
+                      <span className="composer-ref-label">{label}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="composer-chip-remove"
+                      onClick={() => removeComposerReference(reference.key)}
+                      title={t('chat.mention.removeReference', { label })}
+                      aria-label={t('chat.mention.removeReference', { label })}
+                    >
+                      <Icon name="close" size={10} />
+                    </button>
+                  </div>
+                );
+              })}
+              {composerImages.map((image) => (
+                <div className="composer-image-card" key={image.id} title={image.name}>
+                  <img className="composer-image-thumb" src={image.dataUrl} alt={image.name} />
+                  <span className="composer-image-copy">
+                    <span className="composer-image-name">{image.name}</span>
+                    <span className="composer-image-meta">
+                      {image.mime.replace('image/', '').toUpperCase()} · {formatFileSize(image.size)}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="composer-chip-remove"
+                    onClick={() => removeComposerImage(image.id)}
+                    title={t('chat.attachment.remove', { name: image.name })}
+                    aria-label={t('chat.attachment.remove', { name: image.name })}
+                  >
+                    <Icon name="close" size={10} />
+                  </button>
+                </div>
+              ))}
+              {readingImages && (
+                <div className="composer-image-reading">
+                  <span className="thinking-dot" />
+                  <span className="thinking-dot" />
+                  <span className="thinking-dot" />
+                  <span>{t('chat.attachment.pending')}</span>
+                </div>
+              )}
+            </div>
+          )}
+          {composerImages.length > 0 && !visionSupported && (
+            <div className="composer-attachment-warning">{t('chat.attachment.visionWarning')}</div>
+          )}
           <textarea
             id="composer-input"
             ref={inputRef}
@@ -3058,6 +3517,7 @@ export function ChatPage() {
             rows={1}
             onChange={(event) => handleInput(event.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={handleComposerPaste}
             placeholder={running ? t('chat.placeholderRunning') : t('chat.placeholder')}
             aria-label={t('chat.inputLabel')}
           />
@@ -3145,7 +3605,16 @@ export function ChatPage() {
                   <Icon name="stop" size={14} />
                 </button>
               ) : (
-                <button className="send-btn" type="submit" disabled={!input.trim()} title={t('chat.send')}>
+                <button
+                  className="send-btn"
+                  type="submit"
+                  disabled={
+                    running ||
+                    readingImages ||
+                    (!input.trim() && composerReferences.length === 0 && composerImages.length === 0)
+                  }
+                  title={t('chat.send')}
+                >
                   <Icon name="send" size={16} />
                 </button>
               )}

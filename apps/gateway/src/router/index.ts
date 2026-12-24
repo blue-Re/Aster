@@ -18,6 +18,7 @@ import { AutomationController } from '../controllers/automations/index.js';
 import { EvalController } from '../controllers/evals/index.js';
 import { PluginController } from '../controllers/plugins/index.js';
 import { DiagnosticsController } from '../controllers/diagnostics/index.js';
+import { AttachmentController } from '../controllers/attachments/index.js';
 
 export function createRouter() {
   const router = new Router({ prefix: '/api' });
@@ -42,6 +43,7 @@ export function createRouter() {
   const evals = new EvalController();
   const plugins = new PluginController();
   const diagnostics = new DiagnosticsController();
+  const attachments = new AttachmentController();
 
   router.get('/health', (ctx) => health.get(ctx));
   router.get('/diagnostics/overview', (ctx) => diagnostics.overview(ctx));
@@ -109,6 +111,7 @@ export function createRouter() {
   router.get('/tools', (ctx) => tools.list(ctx));
   router.get('/computer/status', (ctx) => computer.status(ctx));
   router.get('/computer/screenshots/:file', (ctx) => computer.screenshot(ctx));
+  router.get('/attachments/:file', (ctx) => attachments.get(ctx));
 
   // 四期：MCP 客户端
   router.get('/mcp-servers', (ctx) => mcp.list(ctx));
