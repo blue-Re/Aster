@@ -30,6 +30,7 @@ import {
   isVisionImageAttachment,
   readFileAsDataUrl,
 } from '../../lib/attachments';
+import { excludeLivePersistedTurn } from '../../lib/chat-turns';
 import { citedKnowledgeSources, groupKnowledgeSources } from '../../lib/citations';
 import {
   BUILTIN_COMMANDS,
@@ -1963,6 +1964,7 @@ export function ChatPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const programmaticScrollTopRef = useRef<number | null>(null);
+  const skipDetailFetchRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLFormElement>(null);
@@ -2039,6 +2041,7 @@ export function ChatPage() {
   }, [knowledgeBases, conversations]);
 
   const turns = useMemo(() => buildTurns(detail), [detail]);
+  const visibleTurns = useMemo(() => excludeLivePersistedTurn(turns, live), [turns, live]);
 
   const latestPlan = useMemo(() => {
     if (live?.plan) return live.plan;
@@ -2122,6 +2125,9 @@ export function ChatPage() {
 
   useEffect(() => {
     activeIdRef.current = activeId;
+    if (skipDetailFetchRef.current && skipDetailFetchRef.current !== activeId) {
+      skipDetailFetchRef.current = null;
+    }
     setError('');
     setNotice('');
     setCompactionFeedback(null);
@@ -2144,6 +2150,12 @@ export function ChatPage() {
     setDraggingFiles(false);
     if (!activeId) {
       setDetail(null);
+      stickRef.current = true;
+      setAtBottom(true);
+      return;
+    }
+    if (skipDetailFetchRef.current === activeId) {
+      skipDetailFetchRef.current = null;
       stickRef.current = true;
       setAtBottom(true);
       return;
@@ -3167,6 +3179,7 @@ export function ChatPage() {
         setDraftContextWindow(null);
         setDraftReasoningEffort('auto');
         await refreshConversations();
+        skipDetailFetchRef.current = conversationId;
         navigate(`/chat/${conversationId}`);
       } catch (reason: any) {
         setError(reason?.message ?? t('chat.error.createConversation'));
@@ -3476,7 +3489,7 @@ export function ChatPage() {
     }
   };
 
-  const showWelcome = ready && models.length > 0 && turns.length === 0 && !live && (!activeId || Boolean(detail));
+  const showWelcome = ready && models.length > 0 && visibleTurns.length === 0 && !live && (!activeId || Boolean(detail));
 
   return (
     <div className="chat-page">
@@ -3636,8 +3649,8 @@ export function ChatPage() {
             </div>
           ) : (
             <>
-              {turns.map((turn, index) => {
-                const isLast = index === turns.length - 1;
+              {visibleTurns.map((turn, index) => {
+                const isLast = index === visibleTurns.length - 1;
                 const canEdit = isLast && !running;
                 return (
                   <TurnView
